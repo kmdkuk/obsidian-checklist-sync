@@ -1,0 +1,7 @@
+[tagpr]
+	releaseBranch = main
+	versionFile = manifest.json,package.json
+	vPrefix = false
+	changelog = true
+	release = draft
+	postVersionCommand = node scripts/update_versions.ts

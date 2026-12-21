@@ -136,7 +136,7 @@
     },
     {
       // Tests run on Node in Vitest and are not bundled. describe blocks are long by nature.
-      "files": ["src/**/*.test.ts", ".claude/hooks/**/*.test.ts"],
+      "files": ["src/**/*.test.ts", "scripts/**/*.test.ts", ".claude/hooks/**/*.test.ts"],
       "rules": {
         "import/no-nodejs-modules": "off",
         "eslint/no-console": "off",
