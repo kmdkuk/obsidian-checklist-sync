@@ -50,9 +50,9 @@ updates `CHANGELOG.md`.
   the pending workflow run in the Actions tab.
 - Merging the PR creates the tag `X.Y.Z` (no `v`: Obsidian requires the tag to equal the manifest
   version) and a release with `main.js`, `manifest.json` and `styles.css` (if present).
-- If the upload fails, use "Re-run failed jobs" (the `release` job only); it is safe to retry. Do
-  not use "Re-run all jobs": the tag already exists, so tagpr outputs no tag, the `release` job is
-  skipped, and the draft stays unpublished.
+- If the upload fails, use "Re-run failed jobs" (the `release` job only); it is safe to retry.
+  "Re-run all jobs" runs tagpr again too: it recovers the existing tag while the release is still a
+  draft, but fails once the release is published.
 - Required repository setting: Settings > Actions > General > "Allow GitHub Actions to create and
   approve pull requests".
 
