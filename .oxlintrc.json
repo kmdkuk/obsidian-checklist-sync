@@ -1,14 +1,157 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "vitest"],
+  "plugins": ["typescript", "vitest", "import", "unicorn"],
   "categories": {
-    "correctness": "error"
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
   },
+  // Type-aware rules need oxlint-tsgolint.
+  "options": { "typeAware": true },
   "env": {
     "builtin": true,
     "es2024": true,
     "node": true
   },
+  "rules": {
+    // An unhandled promise hides errors; Obsidian callbacks and loadData/saveData are async.
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/consistent-type-imports": "error",
+    // The Google style guide allows `== null`.
+    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    // Tooling and tests import node:fs, not fs.
+    "unicorn/prefer-node-protocol": "error",
+
+    // Type safety (type-aware)
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/only-throw-error": "error",
+    "typescript/prefer-promise-reject-errors": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/restrict-template-expressions": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/require-await": "error",
+    "typescript/return-await": ["error", "in-try-catch"],
+    "typescript/explicit-module-boundary-types": "error",
+
+    // Readability
+    "eslint/curly": ["error", "all"],
+    "eslint/no-nested-ternary": "error",
+    "eslint/no-else-return": "error",
+    "eslint/no-lonely-if": "error",
+    "eslint/prefer-template": "error",
+    "eslint/no-param-reassign": "error",
+    "eslint/default-param-last": "error",
+    "eslint/no-implicit-coercion": "error",
+    "eslint/no-shadow": "error",
+    "eslint/no-duplicate-imports": "error",
+    "typescript/prefer-nullish-coalescing": "error",
+    "typescript/prefer-optional-chain": "error",
+    "typescript/prefer-for-of": "error",
+    "typescript/consistent-type-definitions": ["error", "interface"],
+    "typescript/array-type": ["error", { "default": "array-simple" }],
+
+    // Size: keep functions small enough to read and test
+    "eslint/max-depth": ["error", 4],
+    "eslint/max-params": ["error", 4],
+    "eslint/complexity": ["error", 15],
+    "eslint/max-lines-per-function": [
+      "error",
+      { "max": 60, "skipBlankLines": true, "skipComments": true }
+    ],
+    "eslint/max-lines": ["error", { "max": 400, "skipBlankLines": true, "skipComments": true }],
+
+    // Naming and modules. unicorn/prefer-at is left off: Array.prototype.at is ES2022 and plugin
+    // code targets ES2021.
+    "unicorn/filename-case": ["error", { "case": "snakeCase" }],
+    "import/no-default-export": "error",
+
+    // Google TypeScript Style Guide
+    "typescript/no-namespace": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/ban-ts-comment": [
+      "error",
+      { "ts-ignore": true, "ts-nocheck": true, "ts-expect-error": true }
+    ],
+    "typescript/explicit-member-accessibility": ["error", { "accessibility": "no-public" }],
+    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "as" }],
+    "eslint/func-style": ["error", "declaration", { "allowArrowFunctions": true }],
+    "eslint/one-var": ["error", "never"],
+    "eslint/no-empty": "error",
+    "eslint/guard-for-in": "error",
+    "eslint/no-new-wrappers": "error",
+    "eslint/no-array-constructor": "error",
+    "eslint/no-new-func": "error",
+    "typescript/no-inferrable-types": "error",
+    "import/no-mutable-exports": "error",
+    "unicorn/no-static-only-class": "error"
+  },
+  "overrides": [
+    {
+      // Plugin code runs on Obsidian mobile too, which has no Node.js. Use Web APIs instead.
+      "files": ["src/**"],
+      "rules": {
+        "import/no-nodejs-modules": "error",
+        "import/no-cycle": "error",
+        // Obsidian's plugin guidelines: keep the developer console clean.
+        "eslint/no-console": ["error", { "allow": ["warn", "error", "debug"] }],
+        "eslint/no-restricted-globals": ["error", { "name": "app", "message": "Use this.app." }],
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "innerHTML",
+            "message": "Build DOM with createEl()/createDiv(); see docs/coding-conventions.md."
+          },
+          {
+            "property": "outerHTML",
+            "message": "Build DOM with createEl()/createDiv(); see docs/coding-conventions.md."
+          },
+          {
+            "property": "insertAdjacentHTML",
+            "message": "Build DOM with createEl()/createDiv(); see docs/coding-conventions.md."
+          },
+          {
+            "property": "activeLeaf",
+            "message": "Use workspace.getActiveViewOfType() or workspace.activeEditor."
+          }
+        ]
+      }
+    },
+    {
+      // Tests run on Node in Vitest and are not bundled. describe blocks are long by nature.
+      "files": ["src/**/*.test.ts", ".claude/hooks/**/*.test.ts"],
+      "rules": {
+        "import/no-nodejs-modules": "off",
+        "eslint/no-console": "off",
+        "eslint/max-lines-per-function": "off",
+        // The style guide allows @ts-expect-error in unit tests.
+        "typescript/ban-ts-comment": [
+          "error",
+          { "ts-ignore": true, "ts-nocheck": true, "ts-expect-error": "allow-with-description" }
+        ]
+      }
+    },
+    {
+      // Obsidian loads the plugin class from the default export of main.js.
+      "files": ["src/main.ts"],
+      "rules": { "import/no-default-export": "off" }
+    },
+    {
+      // Root tool configs.
+      "files": ["*.config.ts"],
+      // Vitest reads the default export of its config.
+      "rules": { "import/no-default-export": "off" }
+    }
+  ],
   // Listed in full: Oxlint does not apply .gitignore to files named on the command line.
-  "ignorePatterns": ["node_modules", "coverage", ".claude/worktrees"]
+  "ignorePatterns": ["node_modules", "coverage", ".claude/worktrees", "main.js"]
 }
