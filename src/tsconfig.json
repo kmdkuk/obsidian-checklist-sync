@@ -4,6 +4,11 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "target": "es2021",
+    // esbuild bundles src, so resolve as a bundler does. Under nodenext, obsidian.d.ts gets the
+    // CJS typings of @codemirror/state and our ESM source the ESM ones, and their StateField
+    // types clash.
+    "module": "preserve",
+    "moduleResolution": "bundler",
     "lib": ["es2021", "dom", "dom.iterable"],
     "types": []
   },
