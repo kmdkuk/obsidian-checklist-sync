@@ -7,3 +7,20 @@ allowBuilds:
   # WebdriverIO's Edge and Firefox driver downloads; the E2E tests only drive Obsidian.
   edgedriver: false
   geckodriver: false
+
+# Security fixes for transitive dev dependencies (issue #34). No release of the parent package
+# depends on a fixed version yet, so each override is scoped to the parent that pulls in the
+# vulnerable version. Remove an entry when its parent depends on the fixed version.
+overrides:
+  # wdio-obsidian-service only calls tar.create() to upload files to Appium (Android), which the
+  # tests do not use. tar 8 keeps create() and returns an async iterable of chunks.
+  wdio-obsidian-service>tar: ^8.0.2
+  # mocha only calls glob.hasMagic(), new glob.Glob() and minimatch(), which glob 14 and
+  # minimatch 11 keep.
+  mocha>glob: ^14.0.6
+  mocha>minimatch: ^11.0.8
+  # readdir-glob 4 only moves to minimatch 11.
+  archiver>readdir-glob: ^4.0.0
+  # css-what 7 is a re-release of 6.2, and 8 only becomes ESM-only, which Node >= 26 can require().
+  cheerio-select>css-what: ^8.1.0
+  css-select@5>css-what: ^8.1.0
