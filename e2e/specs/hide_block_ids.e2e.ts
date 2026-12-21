@@ -103,10 +103,14 @@ describe('hide block IDs', () => {
   it('shows every ID in Source mode', async () => {
     await show('source', TITLE_LINE)
 
-    const lines = await waitForTexts(EDITOR_LINES, (text) => text.includes(CHECKLIST_ID))
+    // Wait for every ID: the previous test leaves CHECKLIST_ID visible in Live Preview.
+    const lines = await waitForTexts(EDITOR_LINES, (text) =>
+      [PASSPORT_ID, CHARGER_ID, CHECKLIST_ID].every((id) => text.includes(id)),
+    )
 
     expect(lines.join('\n')).toContain(PASSPORT_ID)
     expect(lines.join('\n')).toContain(CHARGER_ID)
+    expect(lines.join('\n')).toContain(CHECKLIST_ID)
   })
 
   it('shows no sync IDs in Reading view', async () => {
