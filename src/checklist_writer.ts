@@ -179,6 +179,7 @@ function renderMirror(
   const firstBody = body[0]
   const unit =
     (firstBody && 'indent' in firstBody ? indentAfter(firstBody.indent, task.indent) : undefined) ??
+    list?.format.unit ??
     noteUnit
   const bullet = body.find((line) => line.kind === 'list-item')
   const style = markerStyle(bullet?.marker ?? '-')

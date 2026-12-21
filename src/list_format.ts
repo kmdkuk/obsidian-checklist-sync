@@ -9,7 +9,7 @@ export type MarkerStyle =
 /** The formatting of one list, which a write keeps. Index = depth. */
 export interface ListFormat {
   readonly indents: readonly string[]
-  readonly markers: ReadonlyArray<MarkerStyle | undefined>
+  readonly markers: readonly MarkerStyle[]
   /** Added to the indent for each depth the list does not have. */
   readonly unit: string
 }

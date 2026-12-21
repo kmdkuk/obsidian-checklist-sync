@@ -151,6 +151,13 @@ describe('applyChecklist scope', () => {
     expect(applyChecklist(markdown, 'ck-one', checklist(item('c')))).toBe(markdown)
   })
 
+  it('writes the healthy copy when another copy of the checklist has a diagnostic', () => {
+    const broken = '- [ ] a ^ci-a\n- [ ] b ^ci-b_\n\n^ck-one\n\n'
+    expect(
+      applyChecklist(`${broken}- [ ] a ^ci-a\n\n^ck-one`, 'ck-one', checklist(item('c'))),
+    ).toBe(`${broken}- [ ] c ^ci-c\n\n^ck-one`)
+  })
+
   it('throws when a copy would have no lines left', () => {
     expect(() => rewrite('- [ ] a ^ci-a', checklist())).toThrow('would have no lines left')
   })
@@ -173,6 +180,12 @@ describe('applyChecklist content', () => {
         items: [item('a')],
       }),
     ).toBe('- new\n\tmore\n- [ ] a ^ci-a')
+  })
+
+  it('writes a preamble without items', () => {
+    expect(rewrite('- old\n- [ ] a ^ci-a', { preamble: [bullet('new', 0)], items: [] })).toBe(
+      '- new',
+    )
   })
 
   it('writes the state exactly', () => {
@@ -360,6 +373,17 @@ describe('applyMirror', () => {
     expect(written).toBe(
       '- [ ] a ^ci-a\n  - [x] new ^ci-a\n  same\n- above\n- top\n- [ ] b\n\n^ck-one',
     )
+  })
+
+  it('indents new lines of a mirror in a copy like the copy, not like the rest of the note', () => {
+    const other = '- x\n    - y\n\n'
+    const copy = '- [ ] a ^ci-a\n  - [ ] b ^ci-b\n'
+    expect(
+      applyMirror(`${other}${copy}- [ ] a ^ci-a\n\n^ck-one`, 'ci-a', {
+        ...content,
+        lines: [bullet('one')],
+      }),
+    ).toBe(`${other}${copy}- [x] new ^ci-a\n  - one\n\n^ck-one`)
   })
 
   it('numbers ordered lines from 1 in each run', () => {

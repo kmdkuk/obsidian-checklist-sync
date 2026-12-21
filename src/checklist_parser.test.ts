@@ -288,6 +288,13 @@ describe('parseNote diagnostics', () => {
     expect(mirrors.map(({ id }) => id)).toEqual(['ci-a'])
   })
 
+  it('leaves out only the broken one of two copies of a checklist', () => {
+    const markdown = '- [ ] a ^ci-a\n- [ ] b ^ci-b_\n\n^ck-one\n\n- [ ] a ^ci-a\n\n^ck-one'
+    const { checklists, diagnostics } = parseNote(markdown)
+    expect(checklists).toMatchObject([{ id: 'ck-one', idLine: 7 }])
+    expect(diagnostics).toMatchObject([{ code: 'invalid-item-id', line: 1, checklistId: 'ck-one' }])
+  })
+
   it('disables the copy that holds an invalid item ID', () => {
     const markdown =
       '- [ ] a ^ci-a\n- [ ] a ^ci-a\n- [ ] b ^ci-a_b\n\n^ck-one\n\n- [ ] c\n\n^ck-two'
