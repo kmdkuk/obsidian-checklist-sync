@@ -183,7 +183,7 @@ settings:
 
 overrides:
   wdio-obsidian-service>tar: ^8.0.2
-  mocha>glob: ^14.0.6
+  mocha>glob: ^15.0.0
   mocha>minimatch: ^11.0.8
   archiver>readdir-glob: ^4.0.0
   cheerio-select>css-what: ^8.1.0
@@ -1736,6 +1736,10 @@ packages:
     resolution: {integrity: sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==}
     engines: {node: 18 || 20 || >=22}
 
+  glob@15.0.9:
+    resolution: {integrity: sha512-EhPyXcDQZ2vj4bNPJp4+W69z70+i0WgA5CwgQhvGfJ7liP7r2hFHBC3n9W6eS/dxWqOgvWLHDw26W/PO7LVsAA==}
+    engines: {node: 20 || >=22}
+
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
 
@@ -2151,6 +2155,10 @@ packages:
   path-scurry@3.0.3:
     resolution: {integrity: sha512-Ie3c3F+7WJOUCr0r8V8uEunY5Sj4PGFDoBZvFw7JmHJs/+H5GZK+GsIM8tHMcZy7c27Zj+U1NOcVzqlC7tBJpg==}
     engines: {node: 18 || 20 || >=22}
+
+  path-scurry@4.1.4:
+    resolution: {integrity: sha512-BbWFe6YCp4XxBVXBsoZwkQWr+hvVJnfVQNIQ8uE1OqLklAdM2WMRtY4qrMQZHyLT7bQPrkoA4HZB7grXy9vCRw==}
+    engines: {node: 20 || >=22}
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
@@ -4008,6 +4016,11 @@ snapshots:
       minipass: 7.1.3
       path-scurry: 3.0.3
 
+  glob@15.0.9:
+    dependencies:
+      minimatch: 11.0.19
+      path-scurry: 4.1.4
+
   graceful-fs@4.2.12: {}
 
   grapheme-splitter@1.0.4: {}
@@ -4265,7 +4278,7 @@ snapshots:
       debug: 4.4.3(supports-color@8.1.1)
       diff: 9.0.0
       find-up-simple: 1.0.1
-      glob: 14.0.9
+      glob: 15.0.9
       is-path-inside: 4.0.0
       is-unicode-supported: 0.1.0
       js-yaml: 5.6.1
@@ -4417,6 +4430,8 @@ snapshots:
     dependencies:
       lru-cache: 11.6.4
       minipass: 7.1.3
+
+  path-scurry@4.1.4: {}
 
   pathe@2.0.3: {}
 
