@@ -43,7 +43,7 @@ A synced checklist as it appears in the note:
 - A line that holds only `^ck-<id>`, after the list, with one blank line between them. This is
   Obsidian's syntax for a block ID on a whole list. Links such as `[[Note#^ck-k7f2m9qa]]` work.
 - `<id>` is 8 random characters from `[a-z0-9]`, made with Web Crypto. The parser accepts any
-  valid block ID (`[A-Za-z0-9-]`) that starts with `ck-`.
+  block ID that matches `ck-[A-Za-z0-9-]+`.
 - Checklists have no name or label. Lists and pickers (#12, #13) show the first items and the
   note the checklist is in.
 
@@ -62,7 +62,10 @@ A synced checklist as it appears in the note:
 ### Checklist boundaries
 
 - The checklist is the list that ends just above the blank line before the `^ck-` line. It
-  starts after the nearest blank line or heading above it. In other words, a blank line or a
+  starts after the nearest blank line, heading, or line that is neither a list item nor indented under
+  one, above it. If none of those
+  comes first, it starts at the top of the note, or after the frontmatter if there is one.
+  Lines inside fenced code blocks and frontmatter are never part of a checklist. In other words, a blank line or a
   heading starts a different checklist. A list with blank lines between its items (a loose
   list) is not supported. Only the part after the last blank line belongs to the checklist.
 - List markers `-`, `*`, `+` and ordered markers (`1.`, `1)`) are all allowed.
@@ -110,7 +113,9 @@ and field by field:
 
 - A field changed in only one copy takes the new value.
 - A field changed differently in two copies takes the value from the copy written last. That is
-  the editor change time for an open note and the file `mtime` otherwise.
+  the editor change time for an open note and the file `mtime` otherwise. If the times are
+  equal, the copy whose file path sorts first (by code point) wins, then the copy higher in its
+  note. Every device then picks the same copy.
 - Items added in any copy are kept. An item removed in one copy and edited in another stays
   (the edit wins, so nothing is lost).
 
@@ -126,7 +131,7 @@ result: - [x] Passport ^p3x7ka   - [x] Charger ^x9a0de   (written to A and B)
 When the index finishes on startup, and after many files change at once (another device syncs,
 `git pull`), the plugin checks whether the copies of each checklist differ. If they do, it
 merges them by the rules above, using the stored base. If there is no base, the copy in the
-file with the newest `mtime` wins as a whole. After every merge the base is updated.
+file with the newest `mtime` wins as a whole. Ties are broken the same way as above. After every merge the base is updated.
 
 ```text
 base (plugin data):  - [ ] Passport ^p3x7ka
@@ -175,10 +180,11 @@ other copies:    - [ ] Adapter ^k2d9wr
 
 - Deleting a whole copy, or unsyncing it (#20), changes nothing in the other copies.
 - Pasting a checklist together with its `^ck-` line adds a copy. It is synced like any other.
-- A marker the parser cannot use is a diagnostic, and the plugin does not write to or from that
-  checklist until the user fixes it. It shows a Notice. Examples are a `^ck-` line that does not
-  follow a list and a blank line, and an invalid block ID at the end of a task line. Other
-  checklists keep syncing.
+- A marker the parser cannot use is a diagnostic. The plugin does not write to or from the copy
+  that holds it until the user fixes it, and it shows a Notice. Examples are a `^ck-` line that
+  does not follow a list and a blank line, and an invalid block ID at the end of a task line.
+  The other copies of the same checklist keep syncing with each other, and so do other
+  checklists.
 
 ### Display
 
