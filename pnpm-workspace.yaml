@@ -1,3 +1,9 @@
 allowBuilds:
   # esbuild's binary comes from its optionalDependencies, so its install script is not needed.
   esbuild: false
+  # Native module of obsidian-launcher; it ships prebuilt binaries that node-gyp-build loads at
+  # run time, so nothing has to be compiled on install.
+  classic-level: false
+  # WebdriverIO's Edge and Firefox driver downloads; the E2E tests only drive Obsidian.
+  edgedriver: false
+  geckodriver: false

@@ -24,6 +24,26 @@ The plugin folder is `<vault>/.obsidian/plugins/checklist-sync/`. It needs `main
 Then in Obsidian: Settings → Community plugins → turn off Restricted mode → enable
 "Checklist Sync". Reload Obsidian (or the plugin) after a rebuild.
 
+## End-to-end tests
+
+The end-to-end tests use [WebdriverIO](https://webdriver.io/) with
+[wdio-obsidian-service](https://github.com/jesse-r-s-hines/wdio-obsidian-service) to drive a real
+Obsidian 1.15.1 (pinned in `e2e/wdio.conf.ts`). Specs are in `e2e/specs/**/*.e2e.ts` and the vault
+fixtures in `e2e/vaults/`.
+
+- Run: `pnpm e2e` (builds first). The first run downloads Obsidian into `~/.obsidian-cache`
+  (override with `OBSIDIAN_CACHE`).
+- A display is needed. On headless Linux, use
+  `xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24' pnpm e2e`.
+- Run one spec: `pnpm build && pnpm exec wdio run e2e/wdio.conf.ts --spec e2e/specs/<file>`.
+- New specs: the plugin starts disabled. Enable it in `before` with
+  `obsidianPage.enablePlugin('checklist-sync')`.
+- Debug: tests run on a temporary copy of the vault. Set `logLevel` to `info` or `debug` in the
+  config, or pass `--logLevel debug`. The mocha timeout is 60 s.
+
+`pnpm check` does not run these tests; CI runs them in the `e2e` job. There are no retries: fix a
+flaky test.
+
 ## Mobile compatibility
 
 Obsidian on mobile has no Node.js. Do not import Node.js built-ins in `src/`: Oxlint and the

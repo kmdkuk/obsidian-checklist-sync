@@ -1,0 +1,14 @@
+{
+  // E2E specs run in WebdriverIO's Node runner; executeObsidian callbacks run in Obsidian.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node",
+      "mocha",
+      "@wdio/globals/types",
+      "@wdio/mocha-framework",
+      "wdio-obsidian-service"
+    ]
+  },
+  "include": ["."]
+}
