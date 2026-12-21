@@ -1,0 +1,7 @@
+# Orca worktree config: https://orca.dev/docs/model/orca-yaml
+scripts:
+  # Project setup from AGENTS.md: tools from aqua.yaml, packages and git hooks.
+  setup: |
+    aqua i -l && pnpm bootstrap
+# The Claude Code edit hook (.claude/hooks/lint-edited.ts) needs node_modules.
+setupAgentStartupPolicy: wait-for-setup
