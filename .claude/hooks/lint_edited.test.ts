@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 const root = resolve(import.meta.dirname, '../..')
-const hook = join(import.meta.dirname, 'lint-edited.ts')
+const hook = join(import.meta.dirname, 'lint_edited.ts')
 
 /** Runs the hook as Claude Code does after editing `file`. */
 function runHook(file: string) {
@@ -18,12 +18,12 @@ function runHook(file: string) {
   return { status, stdout }
 }
 
-describe('lint-edited hook', () => {
+describe('lint_edited hook', () => {
   let dir: string
 
   beforeEach(() => {
     // inside the repository and not git-ignored, like a file Claude edits
-    dir = mkdtempSync(join(root, 'tmp-lint-edited-'))
+    dir = mkdtempSync(join(root, 'tmp-lint_edited-'))
   })
 
   afterEach(() => {
@@ -32,13 +32,13 @@ describe('lint-edited hook', () => {
 
   it('fixes and formats a file silently', () => {
     const file = join(dir, 'fixable.ts')
-    writeFileSync(file, 'export const s: String = "a";;\n')
+    writeFileSync(file, 'export const s: String | undefined = "a";;\n')
 
     const { status, stdout } = runHook(file)
 
     expect(status).toBe(0)
     expect(stdout).toBe('')
-    expect(readFileSync(file, 'utf8')).toBe("export const s: string = 'a'\n")
+    expect(readFileSync(file, 'utf8')).toBe("export const s: string | undefined = 'a'\n")
   })
 
   it('reports what it cannot fix, as additional context', () => {
@@ -48,11 +48,9 @@ describe('lint-edited hook', () => {
     const { status, stdout } = runHook(file)
 
     expect(status).toBe(0)
-    const output = JSON.parse(stdout) as {
-      hookSpecificOutput: { hookEventName: string; additionalContext: string }
-    }
-    expect(output.hookSpecificOutput.hookEventName).toBe('PostToolUse')
-    expect(output.hookSpecificOutput.additionalContext).toContain('no-debugger')
+    const output: unknown = JSON.parse(stdout)
+    expect(output).toMatchObject({ hookSpecificOutput: { hookEventName: 'PostToolUse' } })
+    expect(JSON.stringify(output)).toContain('no-debugger')
   })
 
   it('skips files that are not TypeScript or JavaScript', () => {
@@ -65,9 +63,9 @@ describe('lint-edited hook', () => {
   })
 
   it('skips files outside the repository', () => {
-    const outside = mkdtempSync(join(tmpdir(), 'lint-edited-'))
+    const outside = mkdtempSync(join(tmpdir(), 'lint_edited-'))
     const file = join(outside, 'outside.ts')
-    const text = 'export const s: String = "a";;\n'
+    const text = 'export const s: String | undefined = "a";;\n'
     writeFileSync(file, text)
 
     try {

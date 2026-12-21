@@ -1,0 +1,13 @@
+{
+  // Plugin code runs in Obsidian (desktop and mobile): ES2021 to match esbuild's target and
+  // minAppVersion 1.0.0, DOM, and no Node.js types, so Node globals such as `process` fail too.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "target": "es2021",
+    "lib": ["es2021", "dom", "dom.iterable"],
+    "types": []
+  },
+  "include": ["."],
+  // Tests run on Node in Vitest; the root tsconfig checks them.
+  "exclude": ["**/*.test.ts"]
+}

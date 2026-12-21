@@ -37,24 +37,45 @@ function repositoryOf(dir: string): string | undefined {
   return path && realpathSync.native(path)
 }
 
-const input = JSON.parse(readFileSync(0, 'utf8')) as { tool_input?: { file_path?: string } }
-const file = resolve(input.tool_input?.file_path ?? '')
-if (!EXTENSIONS.has(extname(file)) || !existsSync(file)) process.exit(0)
+/** The edited file's path from the hook input, or '' if the input has none. */
+function editedFilePath(input: unknown): string {
+  if (typeof input !== 'object' || input === null || !('tool_input' in input)) {
+    return ''
+  }
+  const toolInput = input.tool_input
+  if (typeof toolInput !== 'object' || toolInput === null || !('file_path' in toolInput)) {
+    return ''
+  }
+  return typeof toolInput.file_path === 'string' ? toolInput.file_path : ''
+}
+
+const file = resolve(editedFilePath(JSON.parse(readFileSync(0, 'utf8')) as unknown))
+if (!EXTENSIONS.has(extname(file)) || !existsSync(file)) {
+  process.exit(0)
+}
 
 // Skip files outside this repository. CLAUDE_PROJECT_DIR keeps pointing at the original checkout
 // after Claude enters a worktree, so compare repositories, and run in the edited file's checkout.
 const repository = repositoryOf(dirname(file))
-if (!repository) process.exit(0)
-if (repository !== repositoryOf(process.env.CLAUDE_PROJECT_DIR ?? process.cwd())) process.exit(0)
+if (!repository) {
+  process.exit(0)
+}
+if (repository !== repositoryOf(process.env.CLAUDE_PROJECT_DIR ?? process.cwd())) {
+  process.exit(0)
+}
 const root = git(dirname(file), 'rev-parse', '--show-toplevel')
 // inside .git there is no working tree
-if (!root) process.exit(0)
+if (!root) {
+  process.exit(0)
+}
 // dependencies and build output
-if (git(root, 'check-ignore', '--quiet', file) !== undefined) process.exit(0)
+if (git(root, 'check-ignore', '--quiet', file) !== undefined) {
+  process.exit(0)
+}
 
 /** Runs a tool of the checkout the file is in. Returns what it reports, or '' if all is well. */
-function run(tool: keyof typeof TOOLS, ...args: string[]): string {
-  const script = join(root as string, TOOLS[tool])
+const run = (tool: keyof typeof TOOLS, ...args: string[]): string => {
+  const script = join(root, TOOLS[tool])
   if (!existsSync(script)) {
     tellClaude(`${file} was not linted: ${TOOLS[tool]} is missing. Run \`pnpm bootstrap\`.`)
   }
@@ -74,7 +95,9 @@ function run(tool: keyof typeof TOOLS, ...args: string[]): string {
         : `failed: ${error.message}`
     tellClaude(`${file} was not fully linted: ${tool} ${reason}. Run \`pnpm check\`.`)
   }
-  if (status === 0) return ''
+  if (status === 0) {
+    return ''
+  }
   // Report the tool's own output first: stderr may hold only noise.
   const output = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n')
   return output || `${tool} exited with ${status ?? signal}`

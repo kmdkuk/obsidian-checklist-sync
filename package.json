@@ -8,17 +8,22 @@
     "node": ">=26"
   },
   "scripts": {
+    "build": "node esbuild.config.ts production",
+    "dev": "node esbuild.config.ts",
     "bootstrap": "pnpm install && lefthook install",
-    "check": "pnpm fix && actionlint && pnpm typecheck && pnpm test",
+    "check": "pnpm fix && actionlint && pnpm typecheck && pnpm test && pnpm build",
     "fix": "oxlint --fix --deny-warnings && biome format --write",
     "lint": "oxlint --deny-warnings && biome format && actionlint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src",
     "test": "vitest run"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
     "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

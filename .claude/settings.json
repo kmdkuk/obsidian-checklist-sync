@@ -21,7 +21,7 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/lint-edited.ts"],
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/lint_edited.ts"],
             "timeout": 30
           }
         ]

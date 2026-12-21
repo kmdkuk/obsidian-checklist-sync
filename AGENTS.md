@@ -6,9 +6,11 @@ An Obsidian plugin, written in TypeScript.
 
 - Setup: `aqua i -l && pnpm bootstrap`. Installs the tools in `aqua.yaml`, the packages and the
   git hooks. Run it once in every clone and worktree; it is safe to run again.
-- Verify: `pnpm check`. Fixes lint and formatting, then lints workflows, typechecks and tests.
+- Verify: `pnpm check`. Fixes lint and formatting, then lints workflows, typechecks, tests and builds
+  (`pnpm build`).
   **It rewrites files in the working tree.** CI runs the same checks without rewriting
-  (`pnpm lint`, `pnpm typecheck`, `pnpm test`).
+  (`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`).
+- `docs/development.md` explains building the plugin and loading it into a test vault.
 
 Run `pnpm check` before you report work as done. Write tests for new behavior.
 
@@ -26,4 +28,6 @@ If a git hook (Lefthook) fails, do not bypass it with `--no-verify`; fix the cau
 
 ## Docs
 
+- Read `docs/coding-conventions.md` before writing code (Google TypeScript Style Guide, with
+  exceptions).
 - Before changing the design, read the related ADRs in `docs/adr/`.
