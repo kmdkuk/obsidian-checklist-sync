@@ -135,6 +135,12 @@
       }
     },
     {
+      // Reads are sequential on purpose: one file at a time keeps memory flat in large vaults and
+      // keeps the generation checks simple. Parallel reads are #17/#19.
+      "files": ["src/index_updater.ts"],
+      "rules": { "eslint/no-await-in-loop": "off" }
+    },
+    {
       // Tests run on Node in Vitest and are not bundled. describe blocks are long by nature.
       "files": ["src/**/*.test.ts", "scripts/**/*.test.ts", ".claude/hooks/**/*.test.ts"],
       "rules": {
