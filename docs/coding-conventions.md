@@ -13,15 +13,18 @@ lists only the exceptions, the guide's rules that no tool enforces, the project-
   and in root tool config files such as `vitest.config.ts`.
 - Files are `snake_case.ts`, as in the guide. Root tool configs keep the names tools expect
   (`esbuild.config.ts`).
+- No `enum` at all (the guide allows plain `enum`): `erasableSyntaxOnly` in `tsconfig.json`
+  rejects it. Use a union of string literals.
+- Plugin code targets ES2021 (`src/tsconfig.json`), so APIs from later editions, such as
+  `Array#at()`, `toSorted()` or `Error` `cause`, are not available in `src/`. The lint rules
+  that suggest them are off there.
 
 ## Guide rules the tools do not enforce
 
 - No `#private` fields; use `private`.
-- No `const enum`.
 - Multi-line comments use `//`, not `/* */`.
-- `CONSTANT_CASE` for global constants and enum values.
+- `CONSTANT_CASE` for global constants.
 - Type aliases must not include `| null` or `| undefined`.
-- An empty `catch` block needs a comment that says why it is empty.
 - For naming of everything else, follow the guide's naming rules.
 
 ## What the tools enforce

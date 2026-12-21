@@ -19,7 +19,8 @@
     "typescript/no-misused-promises": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
-    "typescript/consistent-type-imports": "error",
+    // Inline `type` keeps one import per module, which no-duplicate-imports requires.
+    "typescript/consistent-type-imports": ["error", { "fixStyle": "inline-type-imports" }],
     // The Google style guide allows `== null`.
     "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
     "eslint/no-var": "error",
@@ -102,6 +103,13 @@
       "rules": {
         "import/no-nodejs-modules": "error",
         "import/no-cycle": "error",
+        // These suggest APIs newer than ES2021, the target of plugin code (src/tsconfig.json):
+        // Error `cause` (ES2022), toSorted() and toReversed() (ES2023).
+        "eslint/preserve-caught-error": "off",
+        "unicorn/no-array-sort": "off",
+        "unicorn/no-array-reverse": "off",
+        // Obsidian shows a notice with `new Notice(...)`, called for its side effect.
+        "eslint/no-new": "off",
         // Obsidian's plugin guidelines: keep the developer console clean.
         "eslint/no-console": ["error", { "allow": ["warn", "error", "debug"] }],
         "eslint/no-restricted-globals": ["error", { "name": "app", "message": "Use this.app." }],
