@@ -1,0 +1,22 @@
+# Fixes and checks only the staged files, so a commit stays quick. Tests are for `pnpm check`
+# and CI.
+
+# Without this a commit passes unchecked when lefthook is not found.
+assert_lefthook_installed: true
+
+pre-commit:
+  # the formatter runs after the lint fixes: a fix may leave the style off
+  piped: true
+  jobs:
+    - name: oxlint
+      glob: '*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'
+      run: pnpm exec oxlint --fix --deny-warnings --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+    - name: biome
+      glob: '*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,json,jsonc,md,yaml,yml}'
+      run: pnpm exec biome format --write --no-errors-on-unmatched {staged_files}
+      stage_fixed: true
+    # The whole project: types cross files. TypeScript 7 checks it in about a second.
+    - name: typecheck
+      glob: '*.{ts,tsx,mts,cts}'
+      run: pnpm typecheck
