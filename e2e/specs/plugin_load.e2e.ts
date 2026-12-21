@@ -37,9 +37,13 @@ function installErrorCollector(): void {
     errors.push(args.map(describeError).join(' '))
     originalConsoleError(...args)
   }
-  window.addEventListener('error', (event) => errors.push(describeError(event.message)), {
-    signal: listeners.signal,
-  })
+  window.addEventListener(
+    'error',
+    (event) => errors.push(describeError((event.error as unknown) ?? event.message)),
+    {
+      signal: listeners.signal,
+    },
+  )
   window.addEventListener(
     'unhandledrejection',
     (event) => errors.push(describeError(event.reason)),

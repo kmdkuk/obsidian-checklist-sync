@@ -28,7 +28,7 @@ Then in Obsidian: Settings → Community plugins → turn off Restricted mode �
 
 The end-to-end tests use [WebdriverIO](https://webdriver.io/) with
 [wdio-obsidian-service](https://github.com/jesse-r-s-hines/wdio-obsidian-service) to drive a real
-Obsidian 1.15.1 (pinned in `e2e/wdio.conf.ts`). Specs are in `e2e/specs/*.e2e.ts` and the vault
+Obsidian 1.15.1 (pinned in `e2e/wdio.conf.ts`). Specs are in `e2e/specs/**/*.e2e.ts` and the vault
 fixtures in `e2e/vaults/`.
 
 - Run: `pnpm e2e` (builds first). The first run downloads Obsidian into `~/.obsidian-cache`
