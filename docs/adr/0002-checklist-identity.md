@@ -200,8 +200,9 @@ result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and
 When the index finishes on startup, and after many files change at once (another device syncs,
 `git pull`), the plugin checks whether the copies and mirrors of each checklist and item
 differ. If they do, it merges them by the rules above, using the stored base. If there is no
-base, the occurrence in the file with the newest `mtime` wins as a whole, with ties broken as
-above. After every merge the base is updated.
+base, the newest `mtime` wins, with ties broken as above: the checklist's structure and
+preamble come as a whole from the newest copy of the checklist (mirrors never count here), and
+each item's check state and text come from its newest occurrence, which may be a mirror. After every merge the base is updated.
 
 ```text
 base (plugin data):            - [ ] Passport ^ci-p3x7ka
