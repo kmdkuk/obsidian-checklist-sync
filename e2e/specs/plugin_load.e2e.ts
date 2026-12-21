@@ -1,7 +1,7 @@
 import { browser, expect } from '@wdio/globals'
 import { obsidianPage } from 'wdio-obsidian-service'
 
-const PLUGIN_ID = 'checklist-sync-broken'
+const PLUGIN_ID = 'checklist-sync'
 
 interface ErrorCollector {
   readonly errors: string[]
