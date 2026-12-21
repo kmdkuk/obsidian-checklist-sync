@@ -149,6 +149,12 @@
       }
     },
     {
+      // Functions passed to executeObsidian are stringified and run inside Obsidian, so their
+      // helpers cannot move to module scope.
+      "files": ["e2e/**"],
+      "rules": { "unicorn/consistent-function-scoping": "off" }
+    },
+    {
       // Obsidian loads the plugin class from the default export of main.js.
       "files": ["src/main.ts"],
       "rules": { "import/no-default-export": "off" }

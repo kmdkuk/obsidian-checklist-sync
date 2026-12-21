@@ -10,6 +10,9 @@ An Obsidian plugin, written in TypeScript.
   (`pnpm build`).
   **It rewrites files in the working tree.** CI runs the same checks without rewriting
   (`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`).
+- End-to-end: `pnpm e2e` runs the tests against a real Obsidian (slow, needs a display; see
+  `docs/development.md`). Not part of `pnpm check`; run it when a change affects behavior inside
+  Obsidian.
 - `docs/development.md` explains building the plugin and loading it into a test vault.
 
 Run `pnpm check` before you report work as done. Write tests for new behavior.
