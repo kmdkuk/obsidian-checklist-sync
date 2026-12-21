@@ -137,7 +137,11 @@ interface Occurrence extends ItemContent {
 
 const CHECKLIST_ID_LINE = /^[ \t]*\^(ck-\S*)[ \t]*$/
 const CHECKLIST_ID_AT_END = /[ \t]\^ck-\S*[ \t]*$/
-const ITEM_ID_AT_END = /(?:^|[ \t])\^(ci-\S*)[ \t]*$/
+/**
+ * Matches a `^ci-...` block ID at the end of a line, with the whitespace before it; group 1 is the
+ * ID.
+ */
+export const ITEM_ID_AT_END = /(?:^|[ \t])\^(ci-\S*)[ \t]*$/
 
 const MESSAGES: Readonly<Record<DiagnosticCode, string>> = {
   'checklist-id-without-list':
