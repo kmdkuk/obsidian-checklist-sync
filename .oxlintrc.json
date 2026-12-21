@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "vitest"],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "builtin": true,
+    "es2024": true,
+    "node": true
+  },
+  // Listed in full: Oxlint does not apply .gitignore to files named on the command line.
+  "ignorePatterns": ["node_modules", "coverage", ".claude/worktrees"]
+}
