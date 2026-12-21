@@ -6,7 +6,8 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 
 /** Stop before the timeout in settings.json: Claude Code discards the output of a hook it stops. */
-const deadline = Date.now() + Number(process.env.LINT_EDITED_TIMEOUT_MS ?? 20_000)
+const timeoutMs = Number(process.env.LINT_EDITED_TIMEOUT_MS)
+const deadline = Date.now() + (Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20_000)
 
 /** Run with this Node, not the .cmd shims in node_modules/.bin, so it works on Windows too. */
 const TOOLS = {
@@ -57,11 +58,15 @@ function run(tool: keyof typeof TOOLS, ...args: string[]): string {
   if (!existsSync(script)) {
     tellClaude(`${file} was not linted: ${TOOLS[tool]} is missing. Run \`pnpm bootstrap\`.`)
   }
-  const { status, stdout, stderr, error } = spawnSync(process.execPath, [script, ...args, file], {
-    cwd: root,
-    encoding: 'utf8',
-    timeout: Math.max(1, deadline - Date.now()),
-  })
+  const { status, signal, stdout, stderr, error } = spawnSync(
+    process.execPath,
+    [script, ...args, file],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: Math.max(1, deadline - Date.now()),
+    },
+  )
   if (error) {
     const reason =
       (error as NodeJS.ErrnoException).code === 'ETIMEDOUT'
@@ -72,7 +77,7 @@ function run(tool: keyof typeof TOOLS, ...args: string[]): string {
   if (status === 0) return ''
   // Report the tool's own output first: stderr may hold only noise.
   const output = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n')
-  return output || `${tool} exited with ${status}`
+  return output || `${tool} exited with ${status ?? signal}`
 }
 
 const lintFlags = ['--deny-warnings', '--format=agent', '--no-error-on-unmatched-pattern']
@@ -81,7 +86,7 @@ const formatProblem = run('biome', 'format', '--write', '--no-errors-on-unmatche
 // Check after formatting, so the reported lines match the file Claude sees next.
 const left = run('oxlint', ...lintFlags)
 
-const problems = left || formatProblem
+const problems = [left, formatProblem].filter(Boolean).join('\n\n')
 if (problems) {
   tellClaude(
     `Problems left in ${file} after automatic fixes. Fix the code, do not disable the rules:\n\n${problems}`,
