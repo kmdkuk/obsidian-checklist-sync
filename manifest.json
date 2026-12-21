@@ -1,7 +1,7 @@
 {
   "id": "checklist-sync",
   "name": "Checklist Sync",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "minAppVersion": "1.0.0",
   "description": "Keep copies of a checklist in sync across notes.",
   "author": "kmdkuk",
