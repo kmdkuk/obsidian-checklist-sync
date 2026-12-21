@@ -30,4 +30,30 @@ Obsidian on mobile has no Node.js. Do not import Node.js built-ins in `src/`: Ox
 build fail on them, and `src/tsconfig.json` has no Node types. Use Web APIs instead, such as
 `crypto.randomUUID()`.
 
+## Release
+
+[tagpr](https://github.com/Songmu/tagpr) keeps a release PR open on main
+(`.github/workflows/tagpr.yaml`, configured in `.tagpr`). The PR bumps the version in
+`manifest.json` and `package.json`, adds it to `versions.json` (`scripts/update_versions.ts`) and
+updates `CHANGELOG.md`.
+
+- Next version: patch by default. For a minor or major release, label the release PR
+  `tagpr:minor` or `tagpr:major`, then run the `tagpr` workflow from the Actions tab (Run workflow
+  on main) or wait for the next push to main; the label alone does not update the PR. Merge only
+  after the PR shows the new version.
+- You can also edit the version by hand in the release PR (tagpr reads `manifest.json` at merge).
+  Then update `manifest.json`, `package.json` and `versions.json` together (remove the key tagpr
+  added and add the new one): `postVersionCommand` does not run on a manual edit.
+- To change `minAppVersion`, edit `manifest.json` in a normal PR; the next release records it in
+  `versions.json`.
+- CI on the release PR does not start by itself (the PR is opened with `GITHUB_TOKEN`); approve
+  the pending workflow run in the Actions tab.
+- Merging the PR creates the tag `X.Y.Z` (no `v`: Obsidian requires the tag to equal the manifest
+  version) and a release with `main.js`, `manifest.json` and `styles.css` (if present).
+- If the upload fails, use "Re-run failed jobs" (the `release` job only); it is safe to retry.
+  "Re-run all jobs" runs tagpr again too: it recovers the existing tag while the release is still a
+  draft, but fails once the release is published.
+- Required repository setting: Settings > Actions > General > "Allow GitHub Actions to create and
+  approve pull requests".
+
 Later issues add developer docs to this file.

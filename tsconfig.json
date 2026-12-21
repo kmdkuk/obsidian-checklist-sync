@@ -11,7 +11,7 @@
     "noImplicitOverride": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
-    // .claude/hooks runs on Node's type stripping, which allows only erasable syntax.
+    // .claude/hooks and scripts run on Node's type stripping, which allows only erasable syntax.
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
@@ -19,5 +19,5 @@
     "noEmit": true
   },
   // Plugin code is checked by src/tsconfig.json; tests pull in what they import.
-  "include": ["src/**/*.test.ts", ".claude/hooks", "*.ts"]
+  "include": ["src/**/*.test.ts", ".claude/hooks", "scripts", "*.ts"]
 }

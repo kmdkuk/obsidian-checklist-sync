@@ -9,7 +9,8 @@
       "!!.claude/worktrees",
       "!!pnpm-lock.yaml",
       "!!aqua-checksums.json",
-      "!!LICENSE"
+      "!!LICENSE",
+      "!!CHANGELOG.md"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
