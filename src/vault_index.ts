@@ -4,9 +4,18 @@ import { IndexUpdater, type NoteFile, type NoteSource } from './index_updater.js
 
 /** Index the vault once the layout is ready, and keep the index up to date. */
 export function registerChecklistIndex(plugin: Plugin, index: ChecklistIndex): void {
+  // Obsidian does not cancel `onLayoutReady` callbacks when a plugin unloads, and events
+  // registered after that would never be released.
+  let unloaded = false
+  plugin.register(() => {
+    unloaded = true
+  })
   // Obsidian fires `create` for every file while it loads the vault, so events registered earlier
   // would read every file twice.
   plugin.app.workspace.onLayoutReady(() => {
+    if (unloaded) {
+      return
+    }
     const { vault } = plugin.app
     const updater = new IndexUpdater(vaultNotes(vault), index)
     const changed = (file: TAbstractFile): void => {
@@ -18,7 +27,9 @@ export function registerChecklistIndex(plugin: Plugin, index: ChecklistIndex): v
     plugin.registerEvent(vault.on('modify', changed))
     plugin.registerEvent(
       vault.on('delete', (file) => {
-        updater.noteDeleted(file.path)
+        if (isNote(file)) {
+          updater.noteDeleted(file.path)
+        }
       }),
     )
     // A folder rename fires one rename per file, so folders need no handling.

@@ -69,6 +69,7 @@ export class IndexUpdater {
     } else {
       // The moved entry is current: cancel any older read of the new path.
       this.nextGeneration(file.path)
+      this.inFlight.delete(file.path)
     }
   }
 
@@ -87,7 +88,10 @@ export class IndexUpdater {
     try {
       text = await this.source.read(file)
     } catch (error) {
-      console.error(`Failed to read ${file.path} for the checklist index`, error)
+      // A read cancelled by a delete or rename often fails because the file is gone.
+      if (this.generations.get(file.path) === gen) {
+        console.error(`Failed to read ${file.path} for the checklist index`, error)
+      }
       return
     } finally {
       if (this.inFlight.get(file.path) === gen) {

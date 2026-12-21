@@ -196,6 +196,54 @@ describe('IndexUpdater', () => {
     expect(indexed()).toEqual(['b.md: Moved'])
   })
 
+  it('keeps the old entry when reading a changed note fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { source, updater, indexed } = setup({ 'a.md': 'A' })
+    await updater.build()
+    vi.spyOn(source, 'read').mockRejectedValueOnce(new Error('disk'))
+    await updater.noteChanged(source.write('a.md', note('A2'), 2))
+    expect(error).toHaveBeenCalledOnce()
+    expect(indexed()).toEqual(['a.md: A'])
+  })
+
+  it('does not log a read that fails after its note was deleted', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { source, updater } = setup()
+    const { promise, reject } = Promise.withResolvers<string>()
+    vi.spyOn(source, 'read').mockReturnValueOnce(promise)
+    const change = updater.noteChanged(source.write('a.md', note('A')))
+    updater.noteDeleted('a.md')
+    reject(new Error('gone'))
+    await change
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('does not log a read that fails after its note was renamed', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { source, updater, indexed } = setup()
+    const { promise, reject } = Promise.withResolvers<string>()
+    vi.spyOn(source, 'read').mockReturnValueOnce(promise)
+    const change = updater.noteChanged(source.write('a.md', note('A')))
+    await updater.noteRenamed(source.write('b.md', note('A')), 'a.md')
+    reject(new Error('gone'))
+    await change
+    expect(error).not.toHaveBeenCalled()
+    expect(indexed()).toEqual(['b.md: A'])
+  })
+
+  it('does not read again when a note renamed onto a pending read is renamed again', async () => {
+    const { source, updater, indexed } = setup({ 'a.md': 'Moved' })
+    await updater.build()
+    const release = source.hold('b.md')
+    const stale = updater.noteChanged(source.write('b.md', note('Stale')))
+    await updater.noteRenamed(source.write('b.md', note('Moved')), 'a.md')
+    await updater.noteRenamed(source.write('c.md', note('Moved')), 'b.md')
+    release()
+    await stale
+    expect(['a.md', 'b.md', 'c.md'].map((path) => source.readCount(path))).toEqual([1, 1, 0])
+    expect(indexed()).toEqual(['c.md: Moved'])
+  })
+
   it('logs a failed read and goes on with the other notes', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { source, updater, indexed } = setup({ 'a.md': 'A', 'b.md': 'B' })

@@ -97,6 +97,21 @@ describe('ChecklistIndex', () => {
     ])
   })
 
+  it('sorts the occurrences in one note by line', () => {
+    const index = indexOf({ 'a.md': `- [ ] Passport ^ci-p3x7ka\n\n${PASSPORT}` })
+    expect(index.occurrences('ci-p3x7ka')).toMatchObject([
+      { kind: 'mirror', range: { start: 0 } },
+      { kind: 'item', range: { start: 2 } },
+    ])
+  })
+
+  it('omits the id key of an item without an ID', () => {
+    const index = indexOf({ 'a.md': list('- [ ] New') })
+    expect(index.getChecklist(ID)?.content.items).toStrictEqual([
+      { depth: 0, state: ' ', text: 'New', lines: [] },
+    ])
+  })
+
   it('reports a repeated item ID in one copy as a mirror of that checklist', () => {
     const index = indexOf({ 'a.md': list('- [ ] A ^ci-p3x7ka\n- [ ] B ^ci-p3x7ka') })
     expect(index.occurrences('ci-p3x7ka')).toMatchObject([
