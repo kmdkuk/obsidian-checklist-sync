@@ -10,6 +10,13 @@ does not make them the same checklist. Editing an item's text must keep the item
 so that the edit can reach the other copies. That needs markers in the note. The markers must
 stay out of the way in Reading view and must survive copy, paste and moving lines.
 
+The owner wants two levels of sync:
+
+- **Whole sync**: a list marked with a checklist ID. Adding, removing, reordering and nesting
+  items, as well as their text and check state, are synced between all copies of the list.
+- **Partial sync**: a single item line with its item ID, placed anywhere. Only that item's
+  check state and text are synced. This is called a mirror.
+
 This ADR fixes the note format and the sync rules that the parser (#7), index (#8), sync (#9,
 #10) and the commands (#11, #12, #13, #20) build on. The owner chose each option below.
 
@@ -17,26 +24,40 @@ This ADR fixes the note format and the sync rules that the parser (#7), index (#
 
 ### Example
 
-A synced checklist as it appears in the note:
+A synced checklist (whole sync) as it appears in a note:
 
 ```markdown
 - Bring these on every trip
-- [ ] Passport ^p3x7ka
+- [ ] Passport ^ci-p3x7ka
   - expires 2030, check before booking
-  - [ ] Visa ^v4b2mq
-- [x] Charger ^x9a0de
-- [-] Umbrella ^q2m8zt
+  - [ ] Visa ^ci-v4b2mq
+- [x] Charger ^ci-x9a0de
+- [-] Umbrella ^ci-q2m8zt
 
 ^ck-k7f2m9qa
 ```
 
+A mirror of one item (partial sync) in another note, for example a daily note:
+
+```markdown
+## Today
+
+- [ ] Book the hotel
+- [ ] Passport ^ci-p3x7ka
+  - renew at the city office
+```
+
 - `^ck-k7f2m9qa` is the checklist ID. Every copy of this checklist, in any note, ends with the
   same line.
-- `^p3x7ka` and the IDs after it are item IDs. They are the same in every copy.
+- `^ci-p3x7ka` and the IDs like it are item IDs. They are the same in every copy and every
+  mirror.
 - `- Bring these on every trip` comes before the first task, so it is the preamble. It is
   synced, but it has no ID.
 - `- expires 2030, check before booking` has no checkbox, so it belongs to `Passport`. It is
   synced and moved together with that item, and it has no ID.
+- In the daily note, `Passport` is a mirror. Its check state, its text and the line under it
+  (`renew at the city office`) are synced with `Passport` in every copy of the checklist and in
+  every other mirror. `Book the hotel` has no item ID and is not synced.
 
 ### Checklist ID
 
@@ -49,25 +70,28 @@ A synced checklist as it appears in the note:
 
 ### Item ID
 
-- Each task line (a list item with `[c]`, where `c` is any one character) ends with ` ^<id>`.
-  This is Obsidian's syntax for a block ID on one list item.
-- New IDs are 6 random characters from `[a-z0-9]` and never start with `ck-`. The parser
-  accepts any valid block ID. When an existing checklist becomes synced (#11), a block ID that
-  the user already put on a task line becomes that item's ID.
-- Item IDs are unique within one checklist ID. The same item ID under two different checklist
-  IDs means two unrelated items.
+- Each item is a task line (a list item with `[c]`, where `c` is any one character) that ends
+  with ` ^ci-<id>`. This is Obsidian's syntax for a block ID on one list item.
+- `<id>` is 6 random characters from `[a-z0-9]`, made with Web Crypto and checked against the
+  index so that it is unique in the vault. The parser accepts any block ID that matches
+  `ci-[A-Za-z0-9-]+`.
+- Item IDs are unique in the vault, not only within one checklist. That lets a mirror be
+  found anywhere.
+- The `ci-` prefix tells item IDs apart from block IDs the user writes. A block ID without the
+  prefix is never synced.
 - Identity comes only from the IDs. Text never decides identity. If the user deletes an item
   ID by hand, that counts as removing the old item and adding a new one.
 
 ### Checklist boundaries
 
-- The checklist is the list that ends just above the blank line before the `^ck-` line. It
-  starts after the nearest blank line, heading, or line that is neither a list item nor indented under
-  one, above it. If none of those
-  comes first, it starts at the top of the note, or after the frontmatter if there is one.
-  Lines inside fenced code blocks and frontmatter are never part of a checklist. In other words, a blank line or a
-  heading starts a different checklist. A list with blank lines between its items (a loose
-  list) is not supported. Only the part after the last blank line belongs to the checklist.
+- The checklist is the list that ends just above the blank line before the `^ck-` line.
+- Going up from there, it stops after the nearest blank line, heading, or line that is neither
+  a list item nor indented under one. If none comes first, it starts at the top of the note,
+  or after the frontmatter if there is one. So a blank line or a heading starts a different
+  checklist.
+- A list with blank lines between its items (a loose list) is not supported. Only the part
+  after the last blank line belongs to the checklist.
+- Lines inside fenced code blocks and frontmatter are never part of a checklist or a mirror.
 - List markers `-`, `*`, `+` and ordered markers (`1.`, `1)`) are all allowed.
 - Task lines are items. Nesting comes from indentation. A task nested under a task is a child
   item.
@@ -84,7 +108,7 @@ A synced checklist as it appears in the note:
 
 The same checklist may appear more than once in one note, and every copy is synced. The block
 IDs then repeat in that note, so a link to one of them may open either copy. This is a known
-limit.
+limit. The same applies to mirrors.
 
 ### Check states
 
@@ -92,114 +116,146 @@ The character inside the brackets is synced exactly as written. `x` and `X` are 
 states, and custom states such as `[-]`, `[/]` and `[?]` reach the other copies as they are.
 The plugin does not interpret states.
 
+### Mirrors (partial sync)
+
+Every line with an item ID is one occurrence of that item. An occurrence is a **list item**
+when it is the first occurrence of the ID in a copy of the item's own checklist. Every other
+occurrence is a **mirror**:
+
+- a task line with the ID outside any synced checklist, in any note;
+- a task line with the ID inside a copy of a different synced checklist;
+- a second or later occurrence of the ID in one copy of its own checklist.
+
+The item's own checklist is the one that holds it in the base. If there is no base and the ID
+appears in the lists of two different checklists, those occurrences are diagnostics.
+
+Rules for mirrors:
+
+- Sync goes both ways. Checking a mirror or editing its text updates the item in every copy of
+  the checklist and in every other mirror, and the other way round.
+- A mirror syncs the check state and the text. The text is the task line without its ID, plus
+  the lines without a checkbox that belong to it. Nested tasks under a mirror are synced
+  through their own item IDs, if they have one.
+- Only the copies of the checklist decide whether an item exists and where it is. A mirror
+  stays where the user put it, never adds the item to other copies, and is never moved by sync.
+- When an item is removed from the checklist, its mirrors stay and keep syncing with each
+  other. Editing a mirror does not bring the item back into the checklist.
+- To make a mirror, copy an item line together with its ID. There is no command for it in v1.
+
+```markdown
+<!-- Trip note -->
+- [ ] Passport ^ci-p3x7ka
+- [x] Charger ^ci-x9a0de
+
+^ck-k7f2m9qa
+
+<!-- Daily note -->
+- [x] Passport ^ci-p3x7ka
+```
+
+The user checked `Passport` in the daily note, so `Passport` becomes `[x]` in every copy of
+`ck-k7f2m9qa`. The daily note does not get `Charger`.
+
 ### Source of truth
 
-- Every copy is equal. The notes are the only source of truth, so Obsidian Sync, git and other
-  file sync work with no extra setup.
-- The plugin keeps a base snapshot for each checklist ID: its content as last synced. It is
-  stored in plugin data (`saveData`) and is only a cache. If it is lost, or another device
-  replaces it, merges fall back to the newest copy (see below). Base entries for checklist IDs
-  with no copies left are removed when the index is rebuilt.
+- Every copy and every mirror is equal. The notes are the only source of truth, so Obsidian
+  Sync, git and other file sync work with no extra setup.
+- The plugin keeps a base snapshot: for each checklist ID, its structure (which items, in what
+  order and nesting) and preamble as last synced, and for each item ID, its check state and
+  text as last synced. It is stored in plugin data (`saveData`) and is only a cache. If it is
+  lost, or another device replaces it, merges fall back to the newest copy (see below). Entries
+  with no copies or mirrors left are removed when the index is rebuilt.
 
 ### Conflicts
 
-When a copy changes, the plugin merges every copy against the base, three ways, item by item
-and field by field:
+When a copy or mirror changes, the plugin merges every occurrence against the base, three ways,
+item by item and field by field:
 
-| Scope     | Fields                                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Item      | check state; text (the task line without its ID, plus the lines that belong to it); position (parent item and order among siblings) |
-| Checklist | preamble                                                                                                                            |
+| Scope     | Fields                                                             | Taken from              |
+| --------- | ------------------------------------------------------------------ | ----------------------- |
+| Item      | check state; text (task line without its ID, plus its other lines) | list items and mirrors  |
+| Item      | position (parent item and order among siblings)                    | list items only         |
+| Checklist | preamble; which items exist                                        | copies of the checklist |
 
-- A field changed in only one copy takes the new value.
-- A field changed differently in two copies takes the value from the copy written last. That is
-  the editor change time for an open note and the file `mtime` otherwise. If the times are
-  equal, the copy whose file path sorts first (by code point) wins, then the copy higher in its
-  note. Every device then picks the same copy.
-- Items added in any copy are kept. An item removed in one copy and edited in another stays
-  (the edit wins, so nothing is lost).
+- A field changed in only one place takes the new value.
+- A field changed differently in two places takes the value written last. That is the editor
+  change time for an open note and the file `mtime` otherwise. Within one note, the line
+  edited most recently wins. If the times are equal, the file path that sorts first (by code
+  point) wins, then the line higher in its note. Every device then picks the same value. When
+  two occurrences in one note differ and the plugin cannot tell which was edited last, it also
+  shows a Notice.
+- Items added in any copy of the checklist are kept. An item removed in one copy and edited in
+  another copy stays (the edit wins, so nothing is lost). An edit in a mirror does not count
+  here: it never brings a removed item back.
 
 ```text
-base:   - [ ] Passport ^p3x7ka   - [ ] Charger ^x9a0de
-copy A: - [x] Passport ^p3x7ka   - [ ] Charger ^x9a0de
-copy B: - [ ] Passport ^p3x7ka   - [x] Charger ^x9a0de
-result: - [x] Passport ^p3x7ka   - [x] Charger ^x9a0de   (written to A and B)
+base:   - [ ] Passport ^ci-p3x7ka   - [ ] Charger ^ci-x9a0de
+copy A: - [x] Passport ^ci-p3x7ka   - [ ] Charger ^ci-x9a0de
+copy B: - [ ] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de
+result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and B)
 ```
 
 ### Startup and bulk changes
 
 When the index finishes on startup, and after many files change at once (another device syncs,
-`git pull`), the plugin checks whether the copies of each checklist differ. If they do, it
-merges them by the rules above, using the stored base. If there is no base, the copy in the
-file with the newest `mtime` wins as a whole. Ties are broken the same way as above. After every merge the base is updated.
+`git pull`), the plugin checks whether the copies and mirrors of each checklist and item
+differ. If they do, it merges them by the rules above, using the stored base. If there is no
+base, the occurrence in the file with the newest `mtime` wins as a whole, with ties broken as
+above. After every merge the base is updated.
 
 ```text
-base (plugin data):  - [ ] Passport ^p3x7ka
-copy A (this device, edited): - [x] Passport ^p3x7ka
-copy B (just pulled):         - [ ] Passport ^p3x7ka
+base (plugin data):            - [ ] Passport ^ci-p3x7ka
+copy A (this device, edited):  - [x] Passport ^ci-p3x7ka
+copy B (just pulled):          - [ ] Passport ^ci-p3x7ka
 result: only A changed, so both copies become [x]
 ```
-
-### Repeated item IDs in one copy (mirrors)
-
-If an item ID appears more than once in one copy, for example because the user copied an item
-line with its ID, the plugin keeps the ID and treats the extra lines as mirrors of the item.
-
-- The first occurrence decides the item's position. Mirrors stay where they are in that copy
-  and are not added to other copies.
-- Check state and text are synced to and from mirrors like any copy.
-- When occurrences in one copy differ, the one that changed since the base wins. If both
-  changed, or there is no base, the line edited most recently wins. If that is unknown, the
-  first occurrence wins and a Notice says so.
-
-```markdown
-- [ ] Passport ^p3x7ka
-- [x] Charger ^x9a0de
-- [x] Passport ^p3x7ka
-
-^ck-k7f2m9qa
-```
-
-The user checked the mirror on the third line, so the first line and the `Passport` item in
-every other copy become `[x]`. Other copies do not get a second `Passport` line.
 
 ### New items without an ID
 
 A task line without an ID in a synced checklist is a new item. When sync runs (after the user
-stops typing, about one second; #9 and #10 fix the exact delay), the plugin adds ` ^<new id>`
-to the end of that line in the note being edited, through the editor, and writes the item to
-the other copies. The cursor stays before the ID, so typing goes on into the item's text.
+stops typing, about one second; #9 and #10 fix the exact delay), the plugin adds
+` ^ci-<new id>` to the end of that line in the note being edited, through the editor, and
+writes the item to the other copies. The cursor stays before the ID, so typing goes on into the
+item's text. Task lines without an ID outside a synced checklist are not touched.
 
 ```text
 just typed:      - [ ] Adapter|
-after the sync:  - [ ] Adapter| ^k2d9wr
-other copies:    - [ ] Adapter ^k2d9wr
+after the sync:  - [ ] Adapter| ^ci-k2d9wr
+other copies:    - [ ] Adapter ^ci-k2d9wr
 ```
+
+### Making a list synced
+
+The command in #11 gives the list a `^ck-` line and each task line a `ci-` ID. If a task line in
+the list already ends with a block ID that is not a `ci-` ID, the command does nothing and shows
+a Notice: a line can hold only one block ID, and replacing the user's ID would break links to
+it. Task lines that already have a `ci-` ID keep it and become mirrors of their item.
 
 ### Deleted copies, pasted copies and broken markers
 
-- Deleting a whole copy, or unsyncing it (#20), changes nothing in the other copies.
-- Pasting a checklist together with its `^ck-` line adds a copy. It is synced like any other.
+- Deleting a whole copy or a mirror, or unsyncing a copy (#20), changes nothing in the other
+  copies and mirrors. Unsyncing removes the `^ck-` line and the `ci-` IDs from that copy only.
+- Pasting a checklist together with its `^ck-` line adds a copy. Pasting an item line with its
+  ID adds a mirror. Both are synced like any other.
 - A marker the parser cannot use is a diagnostic. The plugin does not write to or from the copy
-  that holds it until the user fixes it, and it shows a Notice. Examples are a `^ck-` line that
-  does not follow a list and a blank line, and an invalid block ID at the end of a task line.
-  The other copies of the same checklist keep syncing with each other, and so do other
-  checklists.
+  or mirror that holds it until the user fixes it, and it shows a Notice. Examples are a `^ck-`
+  line that does not follow a list and a blank line, and an invalid `ci-` ID. The other copies
+  and mirrors keep syncing with each other, and so do other checklists.
 
 ### Display
 
 - Reading view: Obsidian does not render block IDs. The help pages do not say this outright,
   so check it in the E2E tests (#18).
-- Live Preview: v1 adds a CodeMirror 6 decoration. On lines without the cursor it hides the
-  item IDs and the `^ck-` line. On the cursor's line the raw text shows, so it can be edited.
+- Live Preview: v1 adds a CodeMirror 6 decoration. On lines without the cursor it hides `ci-`
+  IDs (in checklists and mirrors) and `^ck-` lines. On the cursor's line the raw text shows, so
+  it can be edited.
 - Source mode: no decoration. The raw text shows.
-- `styles.css` alone cannot do this: it cannot tell the plugin's block IDs apart from the
-  user's.
+- `styles.css` alone cannot do this, because CSS cannot select text by its content.
 
 ```text
 Live Preview, cursor on "Charger":
 ☐ Passport
-☑ Charger ^x9a0de
+☑ Charger ^ci-x9a0de
 ☐ Umbrella
 ```
 
@@ -215,6 +271,15 @@ Live Preview, cursor on "Charger":
 - **Frontmatter.** It holds one value per note and does not mark a place in the note.
 - **Item identity by position.** It shows no markers, but when a reorder or insert in one copy
   happens together with a check in another copy, the check lands on the wrong item.
+- **Item IDs unique only within a checklist, without a prefix.** A single item could then not
+  be synced on its own, and a user's own block ID (such as `^todo`) could be taken for an item.
+- **One-way mirrors** (the checklist overwrites the mirror). Checking an item where it is
+  needed, such as in a daily note, would not count.
+- **Mirrors that sync only the task line.** The owner wants the lines under the item to travel
+  with it.
+- **Removing mirrors, or stopping them, when the item is removed from the checklist.** The
+  first deletes text in notes the user did not touch. The second leaves stale lines that look
+  synced.
 - **A canonical store in plugin data.** Data and notes can drift apart between devices, and
   the content is lost if the plugin is removed.
 - **The newest copy replaces the whole checklist, or sync stops on any difference.** The first
@@ -230,10 +295,12 @@ Live Preview, cursor on "Charger":
 
 - The block IDs show up in Obsidian's own block features. "Copy block link" on an item reuses
   its item ID, and `metadataCache` lists block IDs per file. #8 and #17 can use that to skip
-  notes without a `^ck-` ID (check the current API first).
-- The Live Preview decoration is new v1 work that no existing issue covers.
-- A user's own block ID on a task line becomes an item ID, and unsyncing (#20) removes it with
-  the other item IDs. Links to that block then break.
+  notes with no `ck-` or `ci-` ID (check the current API first).
+- The index (#8) tracks items across the vault, not only checklists, because mirrors can be in
+  any note.
+- The Live Preview decoration is new v1 work that no existing issue covers. A command that
+  inserts a mirror of one item is not planned for v1.
+- #11 refuses lists whose task lines already carry the user's own block IDs.
 - The parser (#7) needs to return the preamble, the lines that belong to each item, and the
-  mirrors. Repeated checklist IDs in one note and repeated item IDs in one copy are not
-  errors.
+  mirrors, including mirrors outside any checklist. Repeated checklist IDs in one note and
+  repeated item IDs are not errors.
