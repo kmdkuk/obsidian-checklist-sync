@@ -33,32 +33,34 @@ describe('make checklist synced', () => {
   it('adds the IDs to the checklist under the cursor', async () => {
     await obsidianPage.openFile('Make synced.md')
 
-    const markdown = await browser.executeObsidian(
+    const result = await browser.executeObsidian(
       ({ app }, id, line) => {
         const editor = app.workspace.activeEditor?.editor
         if (!editor) {
           throw new Error('Make synced.md did not open in an editor')
         }
         editor.setCursor({ line, ch: 0 })
-        app.commands.executeCommandById(id)
-        return editor.getValue()
+        const executed = app.commands.executeCommandById(id)
+        return { executed, markdown: editor.getValue() }
       },
       COMMAND_ID,
       FIRST_TASK_LINE,
     )
 
-    expect(markdown).toMatch(
-      new RegExp(
-        [
-          '- \\[ \\] Passport \\^ci-[a-z0-9]{6}',
-          '- \\[x\\] Charger \\^ci-[a-z0-9]{6}',
-          '  - \\[ \\] Cable \\^ci-[a-z0-9]{6}',
-          '',
-          '\\^ck-[a-z0-9]{8}',
-          '',
-          'Notes after the list\\.',
-        ].join('\n'),
-      ),
+    // The whole note, so that any other change fails. The fixture ends with a newline.
+    const expected = new RegExp(
+      `^${[
+        '# Packing',
+        '',
+        '- \\[ \\] Passport \\^ci-[a-z0-9]{6}',
+        '- \\[x\\] Charger \\^ci-[a-z0-9]{6}',
+        '  - \\[ \\] Cable \\^ci-[a-z0-9]{6}',
+        '',
+        '\\^ck-[a-z0-9]{8}',
+        '',
+        'Notes after the list\\.',
+      ].join('\n')}\n?$`,
     )
+    expect(result).toEqual({ executed: true, markdown: expect.stringMatching(expected) })
   })
 })

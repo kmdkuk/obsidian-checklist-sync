@@ -55,12 +55,15 @@ export function makeChecklistSynced(
     return { kind: 'already-synced' }
   }
   const list = listAt(classified, cursorLine)
-  const tasks = list ? tasksIn(classified, list) : []
-  if (!list || tasks.length === 0) {
+  if (!list) {
     return { kind: 'not-in-checklist' }
   }
   if (classified[list.end]?.kind === 'blank' && CHECKLIST_ID_LINE.test(lines[list.end + 1] ?? '')) {
     return { kind: 'already-synced' }
+  }
+  const tasks = tasksIn(classified, list)
+  if (tasks.length === 0) {
+    return { kind: 'not-in-checklist' }
   }
   const offending = tasks.find(({ task }) => hasUserBlockId(task))
   if (offending) {
