@@ -17,14 +17,6 @@ export type EditorUpdate = Pick<
   'changes' | 'docChanged' | 'startState' | 'state' | 'transactions'
 >
 
-/** A write by sync in one pane that Obsidian is about to copy to another pane. */
-export interface ExpectedCopy {
-  /** The whole note after the write. */
-  readonly text: string
-  /** 0-based numbers of the changed lines. */
-  readonly lines: readonly number[]
-}
-
 /** What is known about one editor. */
 export interface EditorEntry {
   readonly path: string | undefined
@@ -35,8 +27,6 @@ export interface EditorEntry {
   readonly syncedLines: readonly SyncedLine[]
   /** States to put back if an undo broke them. Empty except right after an undo or redo. */
   readonly beforeUndo: readonly StateBeforeUndo[]
-  /** Only until the next change of the document, whatever that is. */
-  readonly expectedCopy: ExpectedCopy | undefined
 }
 
 /** An editor after an update. */
@@ -47,7 +37,7 @@ export interface EntryUpdate {
 
 /** The entry of an editor that nothing is known about yet. */
 export function newEntry(path: string | undefined): EditorEntry {
-  return { path, lineTimes: [], syncedLines: [], beforeUndo: [], expectedCopy: undefined }
+  return { path, lineTimes: [], syncedLines: [], beforeUndo: [] }
 }
 
 /** The entry after an update. `note` is what the editor shows now, `time` the current time. */
@@ -65,7 +55,7 @@ export function nextEntry(
     return { entry, isUserEdit: false }
   }
   const moved = movedEntry(entry, update)
-  const written = linesWrittenBySync(entry, update)
+  const written = linesWrittenBySync(update)
   if (written) {
     const added = syncedLinesAt(update.state.doc, written)
     const starts = new Set(added.map(({ pos }) => pos))
@@ -92,23 +82,13 @@ function movedEntry(entry: EditorEntry, update: EditorUpdate): EditorEntry {
     lineTimes: withMovedLines(entry.lineTimes, update),
     syncedLines: withMovedLines(entry.syncedLines, update),
     beforeUndo: withMovedLines(beforeUndo, update),
-    expectedCopy: undefined,
   }
 }
 
 /** The lines sync changed, or undefined if the update is not a write by sync. */
-function linesWrittenBySync(
-  { expectedCopy }: EditorEntry,
-  { transactions, state }: EditorUpdate,
-): readonly number[] | undefined {
+function linesWrittenBySync({ transactions }: EditorUpdate): readonly number[] | undefined {
   const written = transactions
     .filter((tr) => tr.docChanged)
     .map((tr) => tr.annotation(SYNC_ANNOTATION))
-  if (written.every((lines) => lines !== undefined)) {
-    return written.flat()
-  }
-  return expectedCopy?.text.length === state.doc.length &&
-    expectedCopy.text === state.doc.toString()
-    ? expectedCopy.lines
-    : undefined
+  return written.every((lines) => lines !== undefined) ? written.flat() : undefined
 }

@@ -65,7 +65,7 @@ export class OpenEditors {
 
   /** The text of a note, or undefined if no editor has it open. */
   read(path: string): EditorText | undefined {
-    const view = this.viewOf(path)
+    const [view] = this.viewsOf(path)
     if (!view) {
       return undefined
     }
@@ -74,13 +74,29 @@ export class OpenEditors {
     return { text: doc.toString(), lineTimes }
   }
 
-  /** Apply edits to a note. Returns false, and does nothing, if no editor has it open. */
+  /**
+   * Apply edits to a note, in every pane that has it open for editing. Returns false, and does
+   * nothing, if no editor has it open.
+   *
+   * With only one pane written, Obsidian copies the change to the others about 10 ms later as an
+   * ordinary change, so undo there would revert the sync. It copies nothing to a pane that has the
+   * text already.
+   */
   write(path: string, edit: (text: string) => readonly StateEdit[]): boolean {
-    const view = this.viewOf(path)
-    if (!view) {
+    const views = this.viewsOf(path)
+    const [first] = views
+    if (!first) {
       return false
     }
-    this.dispatchEdits(view, edit(view.state.doc.toString()))
+    const { doc } = first.state
+    const edits = edit(doc.toString())
+    // Panes differ for the moment that Obsidian needs to copy an edit. The edits do not fit the
+    // other text then, so that pane is left to Obsidian.
+    for (const view of views) {
+      if (view.state.doc.eq(doc)) {
+        dispatchEdits(view, edits)
+      }
+    }
     return true
   }
 
@@ -104,38 +120,9 @@ export class OpenEditors {
     }
   }
 
-  private dispatchEdits(view: EditorHandle, edits: readonly StateEdit[]): void {
-    if (edits.length === 0) {
-      return
-    }
-    const transaction = syncTransaction(view.state, edits)
-    this.expectCopies(view, transaction.newDoc.toString(), edits)
-    view.dispatch(transaction)
-  }
-
-  /**
-   * Obsidian copies a change to the other editors of the note about 10 ms later, as one change
-   * without our annotation.
-   */
-  private expectCopies(source: EditorHandle, text: string, edits: readonly StateEdit[]): void {
-    const path = this.entries.get(source)?.path
-    for (const [view, entry] of this.entries) {
-      const isOther = view !== source && entry.path === path && this.noteOf(view.state)?.isEditing
-      if (isOther === true) {
-        // An editor that has the text already gets no copy. Several quick writes arrive as one copy.
-        // They do not move lines.
-        const lines = [...(entry.expectedCopy?.lines ?? []), ...edits.map(({ line }) => line)]
-        const expectedCopy =
-          view.state.doc.toString() === text
-            ? undefined
-            : { text, lines: Array.from(new Set(lines)) }
-        this.entries.set(view, { ...entry, expectedCopy })
-      }
-    }
-  }
-
-  private viewOf(path: string): EditorHandle | undefined {
-    return Array.from(this.entries.keys()).find((view) => {
+  /** The editors that have the note open for editing. */
+  private viewsOf(path: string): readonly EditorHandle[] {
+    return Array.from(this.entries.keys()).filter((view) => {
       const note = this.noteOf(view.state)
       return note?.isEditing === true && note.path === path
     })
@@ -163,6 +150,12 @@ export class OpenEditors {
       return
     }
     this.entries.set(view, { ...entry, beforeUndo: [] })
-    this.dispatchEdits(view, repairEdits(view.state.doc, entry.beforeUndo))
+    dispatchEdits(view, repairEdits(view.state.doc, entry.beforeUndo))
+  }
+}
+
+function dispatchEdits(view: EditorHandle, edits: readonly StateEdit[]): void {
+  if (edits.length > 0) {
+    view.dispatch(syncTransaction(view.state, edits))
   }
 }

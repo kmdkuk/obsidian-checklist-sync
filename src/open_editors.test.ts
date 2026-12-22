@@ -1,8 +1,8 @@
-import { type ChangeSpec, EditorState, type Transaction } from '@codemirror/state'
+import { type ChangeSpec, EditorState, Transaction } from '@codemirror/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorNote } from './editor_entry.js'
 import { type EditorHandle, OpenEditors } from './open_editors.js'
-import { stateEdits } from './state_writer.js'
+import { type StateEdit, stateEdits } from './state_writer.js'
 
 const NOTE = '- [ ] A ^ci-a\n- [ ] B ^ci-b'
 
@@ -10,6 +10,8 @@ const NOTE = '- [ ] A ^ci-a\n- [ ] B ^ci-b'
 class FakeView implements EditorHandle {
   state: EditorState
   note: EditorNote
+  /** The last transaction, if any. */
+  last: Transaction | undefined
   private readonly editors: OpenEditors
 
   constructor(editors: OpenEditors, text: string, path: string) {
@@ -24,6 +26,7 @@ class FakeView implements EditorHandle {
 
   dispatch(transaction: Transaction): void {
     this.state = transaction.state
+    this.last = transaction
     this.editors.updated(this, {
       changes: transaction.changes,
       docChanged: transaction.docChanged,
@@ -43,11 +46,6 @@ class FakeView implements EditorHandle {
   setState(line: number, state: string): Transaction {
     const from = this.state.doc.line(line + 1).from + '- ['.length
     return this.edit({ from, to: from + 1, insert: state })
-  }
-
-  /** Take over the text of another pane as Obsidian does: a single change that spans every edit. */
-  copyFrom(other: FakeView): void {
-    this.edit({ from: 0, to: this.state.doc.length, insert: other.text }, 'set')
   }
 }
 
@@ -136,23 +134,51 @@ describe('OpenEditors', () => {
     expect(workspace.lineTimes('b.md')).toEqual(new Map())
   })
 
-  it('does not report the copy of its write in another pane', () => {
+  it('writes to every pane of a note without reporting it', () => {
     const first = workspace.open()
     const second = workspace.open()
+    const other = workspace.open('b.md')
     workspace.sync('a.md', 'ci-a', 'x')
-    second.copyFrom(first)
 
+    expect([first.text, second.text]).toEqual(Array(2).fill('- [x] A ^ci-a\n- [ ] B ^ci-b'))
+    expect(other.text).toBe(NOTE)
     expect(workspace.edited).toEqual([])
+    expect(workspace.lineTimes()).toEqual(new Map())
   })
 
-  it('does not report one copy of two quick writes', () => {
+  it('keeps its write out of the undo history of every pane', () => {
+    const views = [workspace.open(), workspace.open()]
+    workspace.sync('a.md', 'ci-a', 'x')
+
+    expect(views.map((view) => view.last?.annotation(Transaction.addToHistory))).toEqual([
+      false,
+      false,
+    ])
+  })
+
+  it('computes the edits once and leaves a pane with another text to Obsidian', () => {
     const first = workspace.open()
     const second = workspace.open()
-    workspace.sync('a.md', 'ci-a', 'x')
-    workspace.sync('a.md', 'ci-b', 'x')
-    second.copyFrom(first)
+    // Obsidian has not copied this edit to the first pane yet.
+    second.edit({ from: 0, insert: 'new\n' })
+    const edit = vi.fn<(text: string) => readonly StateEdit[]>((text) =>
+      stateEdits(text, new Map([['ci-a', 'x']])),
+    )
+    workspace.editors.write('a.md', edit)
 
-    expect(workspace.edited).toEqual([])
+    expect(edit).toHaveBeenCalledOnce()
+    expect(first.text).toBe('- [x] A ^ci-a\n- [ ] B ^ci-b')
+    expect(second.text).toBe(`new\n${NOTE}`)
+  })
+
+  it('leaves a pane in Reading view to Obsidian', () => {
+    const reading = workspace.open()
+    reading.note = { path: 'a.md', isEditing: false }
+    const editing = workspace.open()
+
+    expect(workspace.sync('a.md', 'ci-a', 'x')).toBe(true)
+    expect(reading.text).toBe(NOTE)
+    expect(editing.text).toBe('- [x] A ^ci-a\n- [ ] B ^ci-b')
   })
 
   it('reports an edit back to the text of its last write', () => {
@@ -166,31 +192,6 @@ describe('OpenEditors', () => {
     expect(workspace.lineTimes()).toEqual(new Map([[0, 50]]))
   })
 
-  it('reports an edit in another pane to the text of a write it already has', () => {
-    const first = workspace.open()
-    const second = workspace.open()
-    workspace.sync('a.md', 'ci-a', 'x')
-    second.copyFrom(first)
-    second.note = { path: 'a.md', isEditing: false }
-    second.setState(0, ' ')
-    second.note = { path: 'a.md', isEditing: true }
-
-    second.setState(0, 'x')
-
-    expect(workspace.edited).toEqual(['a.md'])
-  })
-
-  it('expects no copy in another pane when a second quick write restores its text', () => {
-    workspace.open()
-    const second = workspace.open()
-    workspace.sync('a.md', 'ci-a', 'x')
-    workspace.sync('a.md', 'ci-a', ' ')
-
-    second.setState(0, 'x')
-
-    expect(workspace.edited).toEqual(['a.md'])
-  })
-
   it('gives no time to the line below a deleted one', () => {
     const view = workspace.open('a.md', `heading\n- [ ] B ^ci-b\n- [ ] B ^ci-b`)
     view.setState(2, 'x')
@@ -200,9 +201,12 @@ describe('OpenEditors', () => {
     expect(workspace.lineTimes()).toEqual(new Map([[1, 50]]))
   })
 
-  it('keeps the state it wrote when the user undoes an older change', async () => {
-    const view = workspace.open()
+  it.each([0, 1])('keeps the state it wrote when the user undoes in pane %i', async (pane) => {
+    const views = [workspace.open(), workspace.open()] as const
+    const [view, other] = pane === 0 ? views : ([views[1], views[0]] as const)
     const toggle = view.setState(0, 'x')
+    // As Obsidian copies it.
+    other.setState(0, 'x')
     const undo = toggle.changes.invert(toggle.startState.doc)
     const synced = view.state
     workspace.sync('a.md', 'ci-a', '-')
