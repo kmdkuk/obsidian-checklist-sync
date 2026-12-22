@@ -13,6 +13,8 @@ An Obsidian plugin, written in TypeScript.
 - End-to-end: `pnpm e2e` runs the tests against a real Obsidian (slow, needs a display; see
   `docs/development.md`). Not part of `pnpm check`; run it when a change affects behavior inside
   Obsidian.
+- Benchmarks: `pnpm bench` measures performance on generated vaults, and `pnpm bench:compare`
+  compares two saved runs (see `docs/development.md`). Neither is part of `pnpm check` or CI.
 - `docs/development.md` explains building the plugin and loading it into a test vault.
 
 Run `pnpm check` before you report work as done. Write tests for new behavior.

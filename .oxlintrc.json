@@ -173,5 +173,5 @@
     }
   ],
   // Listed in full: Oxlint does not apply .gitignore to files named on the command line.
-  "ignorePatterns": ["node_modules", "coverage", ".claude/worktrees", "main.js"]
+  "ignorePatterns": ["node_modules", "coverage", ".claude/worktrees", "main.js", ".bench"]
 }

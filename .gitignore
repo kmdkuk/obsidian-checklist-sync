@@ -11,3 +11,6 @@ main.js
 # Plugin settings and state are per vault. A copy at the root would also be installed into the
 # E2E test vault (obsidian-launcher copies data.json from the plugin path).
 /data.json
+
+# Vaults and results of pnpm bench.
+.bench/

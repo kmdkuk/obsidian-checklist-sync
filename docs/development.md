@@ -44,6 +44,56 @@ fixtures in `e2e/vaults/`.
 `pnpm check` does not run these tests; CI runs them in the `e2e` job. There are no retries: fix a
 flaky test.
 
+## Benchmarks
+
+`pnpm bench` measures the performance of the plugin's own code, to compare before and after a
+change. The parser, the index and the sync run on generated vaults with a fake in place of
+Obsidian, so the times do not include Obsidian's file or editor work.
+
+```sh
+pnpm bench                                             # 1000, 10000 and 50000 notes, all scenarios
+pnpm bench --notes 10000
+pnpm bench --notes 1000,10000 --scenario parse,full-sync
+pnpm bench --notes 10000 --checklists 200 --copies 10  # N checklists x M notes
+pnpm bench --save .bench/before.json
+pnpm bench:compare .bench/before.json .bench/after.json
+```
+
+| Option         | Meaning                                            | Default                 |
+| -------------- | -------------------------------------------------- | ----------------------- |
+| `--notes`      | Vault sizes, comma separated                       | `1000,10000,50000`      |
+| `--checklists` | Number of synced checklists in each vault          | notes / 100, at least 1 |
+| `--copies`     | Copies of each checklist, each in its own note     | 5                       |
+| `--scenario`   | Scenarios to run, comma separated                  | all                     |
+| `--save`       | Also write the results to this file, for comparing |                         |
+
+| Scenario       | What one run does                                                          |
+| -------------- | -------------------------------------------------------------------------- |
+| `parse`        | Parse every note                                                           |
+| `index-build`  | Build the index of the whole vault                                         |
+| `index-paths`  | Find the notes that hold the IDs of one checklist                          |
+| `index-list`   | List all checklists                                                        |
+| `note-change`  | Update the index for one changed note                                      |
+| `full-sync`    | The first sync after startup, on a vault that is already in sync           |
+| `state-change` | Check one item and sync it to the other copies and the mirror of that item |
+
+The vaults are generated on first use in `.bench/vaults/` and reused after that. They are read into
+memory before measuring, so disk reads are not measured. Delete `.bench/` to remove them and the
+saved results.
+
+To compare a change:
+
+1. Stop other work on the machine.
+2. On the old code, run `pnpm bench --save .bench/before.json`.
+3. On the new code, on the same machine, run `pnpm bench --save .bench/after.json`.
+4. Run `pnpm bench:compare .bench/before.json .bench/after.json`.
+
+`within noise` means the difference of the means is no larger than the two margins of error added.
+It only covers the variation within one run, not the variation from one run to the next, so repeat
+the runs before you trust a small difference.
+
+The benchmarks do not run in CI: times on shared runners vary too much to compare.
+
 ## Mobile compatibility
 
 Obsidian on mobile has no Node.js. Do not import Node.js built-ins in `src/`: Oxlint and the

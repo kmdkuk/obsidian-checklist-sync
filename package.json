@@ -16,6 +16,8 @@
     "lint": "oxlint --deny-warnings && biome format && actionlint",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src && tsc --noEmit -p e2e",
     "e2e": "pnpm build && wdio run e2e/wdio.conf.ts",
+    "bench": "node scripts/bench/run.ts",
+    "bench:compare": "node scripts/bench/compare.ts",
     "test": "vitest run"
   },
   "devDependencies": {
