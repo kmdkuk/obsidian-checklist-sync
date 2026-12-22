@@ -1,5 +1,6 @@
 import { editorLivePreviewField, Plugin } from 'obsidian'
 import { ChecklistIndex } from './checklist_index.js'
+import { enterBeforeId } from './enter_before_id.js'
 import { registerMakeSyncedCommand } from './make_synced_command.js'
 import { markerHiding } from './marker_hiding.js'
 import { PluginData } from './plugin_data.js'
@@ -29,6 +30,7 @@ export default class ChecklistSyncPlugin extends Plugin {
     this.registerEditorExtension(
       markerHiding((state) => state.field(editorLivePreviewField, false) ?? false),
     )
+    this.registerEditorExtension(enterBeforeId)
     const startSync = registerStateSync(this, this.checklistIndex, {
       initialBase,
       saveBase: (base) => pluginData.setBase(base),

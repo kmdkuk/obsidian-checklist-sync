@@ -5,7 +5,8 @@ import { ChecklistIndex } from '../../src/checklist_index.js'
 import { parseNote } from '../../src/checklist_parser.js'
 import { IndexUpdater } from '../../src/index_updater.js'
 import { StateSync } from '../../src/state_sync.js'
-import { applyStateEdits, itemLines, stateEdits } from '../../src/state_writer.js'
+import { withState } from '../../src/state_edit_fixture.js'
+import { itemLines } from '../../src/state_writer.js'
 import { EMPTY_BASE } from '../../src/sync_base.js'
 import type { BenchVault } from './context.ts'
 import { FakeVault } from './fake_vault.js'
@@ -147,8 +148,7 @@ async function benchStateChange(bench: Bench, { notes, params }: Loaded): Promis
     toggles += 1
     const text = vault.text(path)
     const state = firstItemState(text, firstItemId) === ' ' ? 'x' : ' '
-    const edits = stateEdits(text, new Map([[firstItemId, state]]))
-    await vault.edit(path, applyStateEdits(text, edits))
+    await vault.edit(path, withState(text, firstItemId, state))
   }
   await bench('state-change', { beforeEach: toggleFirstItem }, async () => {
     await sync.noteChanged(path)

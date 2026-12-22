@@ -5,7 +5,6 @@ import {
   type Text,
   Transaction,
 } from '@codemirror/state'
-import type { StateEdit } from './state_writer.js'
 import { textChanges } from './text_changes.js'
 
 /**
@@ -15,23 +14,10 @@ import { textChanges } from './text_changes.js'
 export const SYNC_ANNOTATION = Annotation.define<readonly number[]>()
 
 /**
- * The transaction that applies the edits to an open note. It is not added to the undo history, so
- * undo never reverts a sync, and it sets no selection, so the cursor stays where it is.
+ * The transaction that gives an open note a new text. Only what differs is replaced. It is not added
+ * to the undo history, so undo never reverts a sync, and it sets no selection, so the cursor stays
+ * where it is. Undefined if nothing differs.
  */
-export function syncTransaction(state: EditorState, edits: readonly StateEdit[]): Transaction {
-  return state.update({
-    changes: edits.map((edit) => {
-      const start = state.doc.line(edit.line + 1).from
-      return { from: start + edit.from, to: start + edit.to, insert: edit.state }
-    }),
-    annotations: [
-      SYNC_ANNOTATION.of(edits.map(({ line }) => line)),
-      Transaction.addToHistory.of(false),
-    ],
-  })
-}
-
-/** The same for a whole new text. Only what differs is replaced. Undefined if nothing does. */
 export function syncTextTransaction(state: EditorState, text: string): Transaction | undefined {
   const changes = state.changes([...textChanges(state.doc.toString(), text)])
   return changes.empty
@@ -43,6 +29,17 @@ export function syncTextTransaction(state: EditorState, text: string): Transacti
           Transaction.addToHistory.of(false),
         ],
       })
+}
+
+/**
+ * The transaction that repairs lines after an undo, also outside the undo history. It names no
+ * changed lines, because it only puts back text that was there before.
+ */
+export function repairTransaction(state: EditorState, changes: ChangeSet): Transaction {
+  return state.update({
+    changes,
+    annotations: [SYNC_ANNOTATION.of([]), Transaction.addToHistory.of(false)],
+  })
 }
 
 /** The 0-based numbers of the lines in the new document that the changes touch. */

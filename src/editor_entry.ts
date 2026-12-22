@@ -2,7 +2,13 @@ import type { ViewUpdate } from '@codemirror/view'
 import { withMovedLines } from './line_positions.js'
 import { type LineTime, withEditedLines } from './line_times.js'
 import { SYNC_ANNOTATION } from './sync_transaction.js'
-import { type StateBeforeUndo, type SyncedLine, statesAt, syncedLinesAt } from './undo_repair.js'
+import {
+  type SyncedLine,
+  withRepairedLines,
+  withUndoneLines,
+  withWrittenLines,
+} from './synced_lines.js'
+import { type LineBeforeUndo, linesBeforeUndo, movedBeforeUndo } from './undo_repair.js'
 
 /** The note an editor belongs to. */
 export interface EditorNote {
@@ -25,10 +31,12 @@ export interface EditorEntry {
   readonly lineTimes: readonly LineTime[]
   /** When the user last edited the note here, in ms. Removed lines leave no other trace. */
   readonly editedAt: number | undefined
-  /** The lines whose state sync wrote: undo can break those, see undo_repair.ts. */
+  /** Sync has written to the note here, also if those lines are gone by now. */
+  readonly isSynced: boolean
+  /** The lines that undo can break because of a write by sync, see undo_repair.ts. */
   readonly syncedLines: readonly SyncedLine[]
-  /** States to put back if an undo broke them. Empty except right after an undo or redo. */
-  readonly beforeUndo: readonly StateBeforeUndo[]
+  /** What to put back if an undo broke it. Empty except right after an undo or redo. */
+  readonly beforeUndo: readonly LineBeforeUndo[]
 }
 
 /** An editor after an update. */
@@ -39,7 +47,14 @@ export interface EntryUpdate {
 
 /** The entry of an editor that nothing is known about yet. */
 export function newEntry(path: string | undefined): EditorEntry {
-  return { path, lineTimes: [], editedAt: undefined, syncedLines: [], beforeUndo: [] }
+  return {
+    path,
+    lineTimes: [],
+    editedAt: undefined,
+    isSynced: false,
+    syncedLines: [],
+    beforeUndo: [],
+  }
 }
 
 /** The entry after an update. `note` is what the editor shows now, `time` the current time. */
@@ -59,10 +74,12 @@ export function nextEntry(
   const moved = movedEntry(entry, update)
   const written = linesWrittenBySync(update)
   if (written) {
-    const added = syncedLinesAt(update.state.doc, written)
-    const starts = new Set(added.map(({ pos }) => pos))
-    const kept = moved.syncedLines.filter(({ pos }) => !starts.has(pos))
-    return { entry: { ...moved, syncedLines: [...kept, ...added] }, isUserEdit: false }
+    // A repair names no lines: what it puts back is not a new write.
+    const syncedLines =
+      written.length === 0
+        ? withRepairedLines(entry.syncedLines, update)
+        : withWrittenLines(moved.syncedLines, update, written)
+    return { entry: { ...moved, isSynced: true, syncedLines }, isUserEdit: false }
   }
   if (!note?.isEditing) {
     return { entry: moved, isUserEdit: false }
@@ -74,17 +91,18 @@ export function nextEntry(
 /** The entry with its positions moved to the document after the update. */
 function movedEntry(entry: EditorEntry, update: EditorUpdate): EditorEntry {
   const isUndo = update.transactions.some((tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo'))
-  // States still waiting for a repair come last, so that they win over the ones they broke into.
-  const beforeUndo = [
-    ...(isUndo ? statesAt(update.startState.doc, entry.syncedLines) : []),
-    ...entry.beforeUndo,
-  ]
   return {
     path: entry.path,
     lineTimes: withMovedLines(entry.lineTimes, update),
     editedAt: entry.editedAt,
-    syncedLines: withMovedLines(entry.syncedLines, update),
-    beforeUndo: withMovedLines(beforeUndo, update),
+    isSynced: entry.isSynced,
+    syncedLines: isUndo
+      ? withUndoneLines(entry.syncedLines, update)
+      : withMovedLines(entry.syncedLines, update),
+    beforeUndo: [
+      ...movedBeforeUndo(entry.beforeUndo, update),
+      ...(isUndo && entry.isSynced ? linesBeforeUndo(entry.syncedLines, update) : []),
+    ],
   }
 }
 

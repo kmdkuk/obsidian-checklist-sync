@@ -9,8 +9,8 @@ import {
   nextEntry,
 } from './editor_entry.js'
 import { timesByLine } from './line_times.js'
-import { syncTextTransaction, syncTransaction } from './sync_transaction.js'
-import { repairEdits } from './undo_repair.js'
+import { repairTransaction, syncTextTransaction } from './sync_transaction.js'
+import { repairChanges } from './undo_repair.js'
 
 /** The text of a note in an open editor, which can be newer than its file. */
 export interface EditorText {
@@ -162,8 +162,8 @@ export class OpenEditors {
       return
     }
     this.entries.set(view, { ...entry, beforeUndo: [] })
-    const edits = repairEdits(view.state.doc, entry.beforeUndo)
-    dispatchSync(view, edits.length === 0 ? undefined : syncTransaction(view.state, edits))
+    const changes = repairChanges(view.state.doc, entry.beforeUndo)
+    dispatchSync(view, changes.empty ? undefined : repairTransaction(view.state, changes))
   }
 }
 

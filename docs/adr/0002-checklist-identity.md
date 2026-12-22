@@ -237,6 +237,26 @@ result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and
 - For about 10 ms after an edit in one pane, the other panes have an older text, until Obsidian copies
   the edit. A write in that moment is skipped in every pane, and the sync of that edit brings the
   note up to date.
+- When sync has replaced text that the user typed, undoing that typing would mix both: the editor
+  moves the undo step past the write, so old text can end up inside the new one or on the line next to
+  it. Right after an undo or redo, the plugin repairs the lines it affected, also outside the undo
+  history:
+  - A line that sync rewrote, and that the user did not edit since, gets back what sync wrote. Edits
+    made after the write can still be undone and redone.
+  - An ID that sync added stays at the end of its line. If the undo took the line away, the ID goes
+    too, so that it cannot end up on another item.
+  - A line next to the change gets back its old text if something was only added before or behind it
+    and that broke it: it is no longer a task, has another ID, is no longer blank, or is no longer a
+    `^ck-` line. Two whole items that ended up on one line get their line break back.
+  - A repair never removes an item. If that is not certain, the text stays as the undo made it.
+- Known limit: if the user edited a line both before and after sync wrote it, an undo can mix the
+  texts.
+- Known limit: undo does not revert the user's own older edit of a line that sync wrote later, even if
+  sync changed another part of the line.
+- Known limit: undo and redo around lines that sync added or removed can leave a blank line in a list,
+  which splits it (see "Checklist boundaries"), or a line that the user had removed. If the user
+  removed an item and sync added it again, undo adds a second one, which is a mirror and brings back
+  its old text.
 - Known limit: undo in a pane still reverts the sync if that pane got the write from Obsidian, as an
   ordinary change. That happens when the pane was in Reading view during the write and then goes
   back to editing.
@@ -264,6 +284,25 @@ stops typing: 1000 ms after the last change to the note), the plugin adds
 ` ^ci-<new id>` to the end of that line in the note being edited, through the editor, and
 writes the item to the other copies. The cursor stays before the ID, so typing goes on into the
 item's text. Task lines without an ID outside a synced checklist are not touched.
+
+Enter in the text right before the ID puts the line break behind the ID. Otherwise the ID would move
+to the new line: the item would lose its identity, and the new item would replace it in the other
+copies. This is only for typing: Enter in the middle of the text, pasted text and lines without an
+item ID work as usual. Shift+Enter works the same way and starts a line that belongs to the item.
+Obsidian gives it no user event, so a change without one also counts if it adds only a line break and
+an indent there, for example by another plugin.
+
+- Known limit: until there is text on the new line after Shift+Enter, it is a blank line, which breaks
+  the copy. If the user pauses for a second there, the plugin shows a Notice. Nothing is removed from
+  the other copies, and the copy syncs again as soon as the line has text.
+
+```text
+before:       - [ ] Buy| ^ci-k2d9wr
+Enter:        - [ ] Buy ^ci-k2d9wr
+              - [ ] |
+Shift+Enter:  - [ ] Buy ^ci-k2d9wr
+                    |
+```
 
 Two kinds of new items get no ID. They stay in their copy only, and a write keeps them below the
 item they were under:

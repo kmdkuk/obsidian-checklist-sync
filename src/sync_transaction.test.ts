@@ -1,41 +1,45 @@
-import { EditorState, Transaction } from '@codemirror/state'
+import { ChangeSet, EditorState, Transaction } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { SYNC_ANNOTATION, syncTextTransaction, syncTransaction } from './sync_transaction.js'
+import { repairTransaction, SYNC_ANNOTATION, syncTextTransaction } from './sync_transaction.js'
 
 const NOTE = '# Trip\n- [ ] Passport ^ci-a\n- [ ] Charger ^ci-b'
-const EDITS = [
-  { line: 1, from: 3, to: 4, state: 'x' },
-  { line: 2, from: 3, to: 4, state: '🔥' },
-]
+const STATES = [NOTE.indexOf('[') + 1, NOTE.lastIndexOf('[') + 1] as const
+const CHANGES = ChangeSet.of(
+  [
+    { from: STATES[0], to: STATES[0] + 1, insert: 'x' },
+    { from: STATES[1], to: STATES[1] + 1, insert: '🔥' },
+  ],
+  NOTE.length,
+)
 
 function stateWithCursor(anchor: number): EditorState {
   return EditorState.create({ doc: NOTE, selection: { anchor } })
 }
 
-describe('syncTransaction', () => {
-  it('replaces the states', () => {
-    expect(syncTransaction(stateWithCursor(0), EDITS).newDoc.toString()).toBe(
+describe('repairTransaction', () => {
+  it('applies the changes', () => {
+    expect(repairTransaction(stateWithCursor(0), CHANGES).newDoc.toString()).toBe(
       '# Trip\n- [x] Passport ^ci-a\n- [🔥] Charger ^ci-b',
     )
   })
 
-  it('stays out of the undo history and is marked as a sync', () => {
-    const transaction = syncTransaction(stateWithCursor(0), EDITS)
+  it('stays out of the undo history and is marked as a write by sync without new lines', () => {
+    const transaction = repairTransaction(stateWithCursor(0), CHANGES)
 
     expect(transaction.annotation(Transaction.addToHistory)).toBe(false)
-    expect(transaction.annotation(SYNC_ANNOTATION)).toEqual([1, 2])
+    expect(transaction.annotation(SYNC_ANNOTATION)).toEqual([])
   })
 
   it('keeps the cursor at the same text', () => {
     for (const text of ['Trip', 'Passport', 'Charger']) {
-      const { state } = syncTransaction(stateWithCursor(NOTE.indexOf(text)), EDITS)
+      const { state } = repairTransaction(stateWithCursor(NOTE.indexOf(text)), CHANGES)
 
       expect(state.selection.main.head).toBe(state.doc.toString().indexOf(text))
     }
   })
 
   it('does not scroll', () => {
-    expect(syncTransaction(stateWithCursor(0), EDITS).scrollIntoView).toBe(false)
+    expect(repairTransaction(stateWithCursor(0), CHANGES).scrollIntoView).toBe(false)
   })
 })
 

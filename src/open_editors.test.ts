@@ -1,92 +1,15 @@
-import { type ChangeSpec, EditorState, Transaction } from '@codemirror/state'
+import { Transaction } from '@codemirror/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { EditorNote } from './editor_entry.js'
-import { type EditorHandle, OpenEditors } from './open_editors.js'
-import { applyStateEdits, stateEdits } from './state_writer.js'
+import { Workspace } from './open_editors_fixture.js'
 
 const NOTE = '- [ ] A ^ci-a\n- [ ] B ^ci-b'
-
-/** Stands in for an `EditorView`, which needs a DOM. The state and the transactions are real. */
-class FakeView implements EditorHandle {
-  state: EditorState
-  note: EditorNote
-  /** The last transaction, if any. */
-  last: Transaction | undefined
-  private readonly editors: OpenEditors
-
-  constructor(editors: OpenEditors, text: string, path: string) {
-    this.editors = editors
-    this.state = EditorState.create({ doc: text })
-    this.note = { path, isEditing: true }
-  }
-
-  get text(): string {
-    return this.state.doc.toString()
-  }
-
-  dispatch(transaction: Transaction): void {
-    this.state = transaction.state
-    this.last = transaction
-    this.editors.updated(this, {
-      changes: transaction.changes,
-      docChanged: transaction.docChanged,
-      startState: transaction.startState,
-      state: transaction.state,
-      transactions: [transaction],
-    })
-  }
-
-  edit(changes: ChangeSpec, userEvent = 'input'): Transaction {
-    const transaction = this.state.update({ changes, userEvent })
-    this.dispatch(transaction)
-    return transaction
-  }
-
-  /** Set the state character of a line. */
-  setState(line: number, state: string): Transaction {
-    const from = this.state.doc.line(line + 1).from + '- ['.length
-    return this.edit({ from, to: from + 1, insert: state })
-  }
-}
-
-class Workspace {
-  /** Paths the editors reported as edited by the user. */
-  readonly edited: string[] = []
-  readonly editors: OpenEditors
-  private readonly views: FakeView[] = []
-
-  constructor() {
-    this.editors = new OpenEditors(
-      (state) => this.views.find((view) => view.state === state)?.note,
-      (path) => this.edited.push(path),
-    )
-  }
-
-  open(path = 'a.md', text = NOTE): FakeView {
-    const view = new FakeView(this.editors, text, path)
-    this.views.push(view)
-    this.editors.opened(view)
-    return view
-  }
-
-  /** Let sync write a state to a note. */
-  sync(path: string, id: string, state: string): boolean {
-    return this.editors.write(path, (text) =>
-      applyStateEdits(text, stateEdits(text, new Map([[id, state]]))),
-    )
-  }
-
-  lineTimes(path = 'a.md'): ReadonlyMap<number, number> | undefined {
-    return this.editors.read(path)?.lineTimes
-  }
-}
 
 describe('OpenEditors', () => {
   let workspace: Workspace
 
   beforeEach(() => {
     vi.useFakeTimers({ now: 50 })
-    workspace = new Workspace()
+    workspace = new Workspace(NOTE)
   })
 
   afterEach(() => {
