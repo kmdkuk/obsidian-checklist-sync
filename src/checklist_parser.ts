@@ -241,7 +241,7 @@ function nearestListAbove(
 }
 
 /** The list whose last line is just above line `end`. */
-function listRangeEndingAt(
+export function listRangeEndingAt(
   classified: readonly ClassifiedLine[],
   end: number,
 ): LineRange | undefined {
