@@ -97,6 +97,16 @@ describe('unsyncChecklist', () => {
     expect(unsynced(`- [ ] A ^ci-a\n\n^ck-abc\n${next}`)).toBe(`- [ ] A\n\n${next}`)
   })
 
+  it.each([
+    ['directly', '^ck-def', '- [ ] A\n\n\n^ck-def'],
+    ['after a blank line', '\n^ck-def', '- [ ] A\n\n\n\n^ck-def'],
+  ])('does not connect the list to another ID line that follows %s', (_, next, expected) => {
+    const markdown = unsynced(`- [ ] A ^ci-a\n\n^ck-abc\n${next}`)
+
+    expect(markdown).toBe(expected)
+    expect(parseNote(markdown).checklists).toEqual([])
+  })
+
   it('treats a line of spaces below the ID line as blank', () => {
     expect(unsynced('- [ ] A ^ci-a\n\n^ck-abc\n  \nText')).toBe('- [ ] A\n  \nText')
   })

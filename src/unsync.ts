@@ -1,4 +1,4 @@
-import { syncedListAt } from './checklist_at_cursor.js'
+import { CHECKLIST_ID_LINE, syncedListAt } from './checklist_at_cursor.js'
 import { ITEM_ID_AT_END } from './checklist_parser.js'
 import type { TextEdit } from './make_synced.js'
 import { type ClassifiedLine, classifyLines, splitNote } from './note_lines.js'
@@ -50,10 +50,18 @@ function lineContent(line: ClassifiedLine | undefined): string {
   return line?.kind === 'list-item' || line?.kind === 'indented' ? line.content : ''
 }
 
-/** Remove the `^ck-` line, and the blank line above it if the list stays apart without it. */
+/**
+ * Remove the `^ck-` line, and the blank line above it if the list stays apart without it. If another
+ * `^ck-` line would move up to the list and sync it again, only empty the line.
+ */
 function idLineRemoval(lines: readonly string[], idLine: number): TextEdit {
   const next = lines[idLine + 1]
-  if (next !== undefined && !/^[ \t]*$/.test(next)) {
+  const isNextBlank = next === undefined || /^[ \t]*$/.test(next)
+  if (CHECKLIST_ID_LINE.test(lines[isNextBlank ? idLine + 2 : idLine + 1] ?? '')) {
+    const { length } = lines[idLine] ?? ''
+    return { from: { line: idLine, ch: 0 }, to: { line: idLine, ch: length }, text: '' }
+  }
+  if (!isNextBlank) {
     return { from: { line: idLine, ch: 0 }, to: { line: idLine + 1, ch: 0 }, text: '' }
   }
   const lastListLine = idLine - 2

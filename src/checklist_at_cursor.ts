@@ -10,8 +10,8 @@ export interface SyncedList {
   readonly idLine: number
 }
 
-// Valid or not: a broken ID line still says that the user meant the list to be synced.
-const CHECKLIST_ID_LINE = /^[ \t]*\^ck-\S*[ \t]*$/
+/** A `^ck-` line, valid or not: a broken one still says that the list was meant to be synced. */
+export const CHECKLIST_ID_LINE = /^[ \t]*\^ck-\S*[ \t]*$/
 
 /** The list that holds the line, undefined if the line is in none. */
 export function listAt(classified: readonly ClassifiedLine[], line: number): LineRange | undefined {

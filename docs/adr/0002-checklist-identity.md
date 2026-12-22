@@ -255,12 +255,14 @@ it. Task lines that already have a `ci-` ID keep it and become mirrors of their 
   - The command works with the cursor on the `^ck-` line or on a line of the list, also when the
     ID is broken. Anywhere else, including a mirror outside a synced checklist and the blank line
     above the `^ck-` line, it only shows a Notice.
-  - Every `^ci-` block ID at the end of a list line goes, with one space or tab before it: invalid
-    ones, repeated ones, those on lines without a checkbox and those of mirrors inside the copy.
-    Left behind, they would be mirrors or diagnostics. Other block IDs and a `^ci-` in the middle
-    of a line stay.
+  - Every `^ci-` block ID at the end of a list line goes, with one space or tab before it (kept if
+    the line has no other text, so `- [ ] ^ci-a` becomes `- [ ] `): invalid ones, repeated ones,
+    those on lines without a checkbox and those of mirrors inside the copy. Left behind, they
+    would be mirrors or diagnostics. Other block IDs and a `^ci-` in the middle of a line stay.
   - The blank line above the `^ck-` line goes too, unless a non-blank line directly follows the
-    `^ck-` line: without the blank line, that line would join the list.
+    `^ck-` line: without the blank line, that line would join the list. If another
+    `^ck-` line would end up one blank line below the list, the `^ck-` line is only emptied, so
+    that the list does not become a copy of that checklist.
   - Known limit: an edit that has not synced yet (within about a second) does not reach the other
     copies if the copy is unsynced first.
   - Known limit: if the other copies change after unsyncing and the unsync is then undone, the
