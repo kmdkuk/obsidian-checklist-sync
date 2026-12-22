@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-21
-- Amended: 2026-12-22 (#9, #47)
+- Amended: 2026-12-22 (#9, #20, #47)
 
 ## Context
 
@@ -252,6 +252,20 @@ it. Task lines that already have a `ci-` ID keep it and become mirrors of their 
 
 - Deleting a whole copy or a mirror, or unsyncing a copy (#20), changes nothing in the other
   copies and mirrors. Unsyncing removes the `^ck-` line and the `ci-` IDs from that copy only.
+  - The command works with the cursor on the `^ck-` line or on a line of the list, also when the
+    ID is broken. Anywhere else, including a mirror outside a synced checklist and the blank line
+    above the `^ck-` line, it only shows a Notice.
+  - Every `^ci-` block ID at the end of a list line goes, with one space or tab before it: invalid
+    ones, repeated ones, those on lines without a checkbox and those of mirrors inside the copy.
+    Left behind, they would be mirrors or diagnostics. Other block IDs and a `^ci-` in the middle
+    of a line stay.
+  - The blank line above the `^ck-` line goes too, unless a non-blank line directly follows the
+    `^ck-` line: without the blank line, that line would join the list.
+  - Known limit: an edit that has not synced yet (within about a second) does not reach the other
+    copies if the copy is unsynced first.
+  - Known limit: if the other copies change after unsyncing and the unsync is then undone, the
+    copy comes back with old states. As with pasting an old copy, they count as changes by the
+    user and sync.
 - Pasting a checklist together with its `^ck-` line adds a copy. Pasting an item line with its
   ID adds a mirror. Both are synced like any other.
 - A marker the parser cannot use is a diagnostic. The plugin does not write to or from the copy

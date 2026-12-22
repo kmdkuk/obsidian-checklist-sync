@@ -1,6 +1,7 @@
 import { isItemId, newChecklistId, newItemId, type RandomBytes } from './block_id.js'
+import { listAt, syncedListAt } from './checklist_at_cursor.js'
 import { blockIdsIn } from './checklist_index.js'
-import { type LineRange, listRangeEndingAt } from './checklist_parser.js'
+import type { LineRange } from './checklist_parser.js'
 import {
   type ClassifiedLine,
   classifyLines,
@@ -32,8 +33,6 @@ interface ListTask {
   readonly task: TaskLine
 }
 
-// Valid or not: a broken ID line still says that the user meant the list to be synced.
-const CHECKLIST_ID_LINE = /^[ \t]*\^ck-\S*[ \t]*$/
 // What Obsidian reads as a block ID, plus broken `ci-` and `ck-` markers.
 const BLOCK_ID_AT_END = /(?:^|[ \t])\^([A-Za-z0-9-]+|(?:ci|ck)-\S*)[ \t]*$/
 
@@ -51,15 +50,12 @@ export function makeChecklistSynced(
   const note = splitNote(markdown)
   const { lines } = note
   const classified = classifyLines(lines)
-  if (isOnChecklistIdLine(lines, classified, cursorLine)) {
+  if (syncedListAt(lines, classified, cursorLine)) {
     return { kind: 'already-synced' }
   }
   const list = listAt(classified, cursorLine)
   if (!list) {
     return { kind: 'not-in-checklist' }
-  }
-  if (classified[list.end]?.kind === 'blank' && CHECKLIST_ID_LINE.test(lines[list.end + 1] ?? '')) {
-    return { kind: 'already-synced' }
   }
   const tasks = tasksIn(classified, list)
   if (tasks.length === 0) {
@@ -117,38 +113,6 @@ function syncEdits(
 /** Replace everything from character `ch` to the end of the line. */
 function replaceFrom(line: number, lineText: string, ch: number, text: string): TextEdit {
   return { from: { line, ch }, to: { line, ch: lineText.length }, text }
-}
-
-/** True if the cursor is on the ID line of a synced checklist. */
-function isOnChecklistIdLine(
-  lines: readonly string[],
-  classified: readonly ClassifiedLine[],
-  cursorLine: number,
-): boolean {
-  return (
-    CHECKLIST_ID_LINE.test(lines[cursorLine] ?? '') &&
-    classified[cursorLine]?.kind !== 'ignored' &&
-    classified[cursorLine - 1]?.kind === 'blank' &&
-    listRangeEndingAt(classified, cursorLine - 1) !== undefined
-  )
-}
-
-/** The list that holds the line, undefined if the line is in none. */
-function listAt(classified: readonly ClassifiedLine[], line: number): LineRange | undefined {
-  if (!isListPart(classified[line])) {
-    return undefined
-  }
-  let end = line + 1
-  while (isListPart(classified[end])) {
-    end++
-  }
-  const list = listRangeEndingAt(classified, end)
-  // Indented lines above the first list item are not part of the list.
-  return list && line >= list.start ? list : undefined
-}
-
-function isListPart(line: ClassifiedLine | undefined): boolean {
-  return line?.kind === 'task' || line?.kind === 'list-item' || line?.kind === 'indented'
 }
 
 function tasksIn(

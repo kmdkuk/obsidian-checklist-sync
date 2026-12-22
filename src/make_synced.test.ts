@@ -1,37 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { RandomBytes } from './block_id.js'
 import { parseNote } from './checklist_parser.js'
-import { type MakeSyncedResult, makeChecklistSynced, type TextEdit } from './make_synced.js'
-import { splitNote } from './note_lines.js'
+import { type MakeSyncedResult, makeChecklistSynced } from './make_synced.js'
+import { applyEdits } from './text_edit_fixture.js'
 
 /** Bytes 0, 1, 2, ...: IDs are `ci-012345`, `ci-6789ab`, ... and then the `ck-` ID. */
 function countingBytes(): RandomBytes {
   let next = 0
   return (length) => Uint8Array.from({ length }, () => next++ % 252)
-}
-
-/** Editor transactions need edits that do not overlap; `applyEdits` also needs them in order. */
-function assertOrdered(edits: readonly TextEdit[]): void {
-  for (const [i, { from }] of edits.entries()) {
-    const to = edits[i - 1]?.to
-    if (to && (to.line > from.line || (to.line === from.line && to.ch > from.ch))) {
-      throw new Error(`Edit ${i} overlaps the one before it or is out of order`)
-    }
-  }
-}
-
-function applyEdits(markdown: string, edits: readonly TextEdit[]): string {
-  assertOrdered(edits)
-  const { lines, eols } = splitNote(markdown)
-  const offset = ({ line, ch }: TextEdit['from']): number =>
-    lines.slice(0, line).reduce((sum, text, i) => sum + text.length + (eols[i]?.length ?? 0), ch)
-  // From the end, so that the offsets above stay valid.
-  return [...edits]
-    .reverse()
-    .reduce(
-      (text, edit) => text.slice(0, offset(edit.from)) + edit.text + text.slice(offset(edit.to)),
-      markdown,
-    )
 }
 
 /** The n-th call returns only `values[n]`, so each call of one value makes the same ID. */
