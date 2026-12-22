@@ -2,7 +2,6 @@ changelog:
   exclude:
     labels:
       - tagpr
-  # Whoever opens the PR adds these labels (see AGENTS.md).
   categories:
     - title: Features
       labels:
