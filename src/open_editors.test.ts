@@ -180,6 +180,17 @@ describe('OpenEditors', () => {
     expect(workspace.edited).toEqual(['a.md'])
   })
 
+  it('expects no copy in another pane when a second quick write restores its text', () => {
+    workspace.open()
+    const second = workspace.open()
+    workspace.sync('a.md', 'ci-a', 'x')
+    workspace.sync('a.md', 'ci-a', ' ')
+
+    second.setState(0, 'x')
+
+    expect(workspace.edited).toEqual(['a.md'])
+  })
+
   it('gives no time to the line below a deleted one', () => {
     const view = workspace.open('a.md', `heading\n- [ ] B ^ci-b\n- [ ] B ^ci-b`)
     view.setState(2, 'x')

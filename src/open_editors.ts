@@ -121,11 +121,14 @@ export class OpenEditors {
     const path = this.entries.get(source)?.path
     for (const [view, entry] of this.entries) {
       const isOther = view !== source && entry.path === path && this.noteOf(view.state)?.isEditing
-      // An editor that has the text already gets no copy.
-      if (isOther === true && view.state.doc.toString() !== text) {
-        // Several quick writes arrive as one copy. They do not move lines.
+      if (isOther === true) {
+        // An editor that has the text already gets no copy. Several quick writes arrive as one copy.
+        // They do not move lines.
         const lines = [...(entry.expectedCopy?.lines ?? []), ...edits.map(({ line }) => line)]
-        const expectedCopy = { text, lines: Array.from(new Set(lines)) }
+        const expectedCopy =
+          view.state.doc.toString() === text
+            ? undefined
+            : { text, lines: Array.from(new Set(lines)) }
         this.entries.set(view, { ...entry, expectedCopy })
       }
     }
