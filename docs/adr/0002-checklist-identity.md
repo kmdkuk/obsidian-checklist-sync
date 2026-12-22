@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-21
+- Amended: 2026-12-22 (#9)
 
 ## Context
 
@@ -165,6 +166,9 @@ The user checked `Passport` in the daily note, so `Passport` becomes `[x]` in ev
   text as last synced. It is stored in plugin data (`saveData`) and is only a cache. If it is
   lost, or another device replaces it, merges fall back to the newest copy (see below). Entries
   with no copies or mirrors left are removed when the index is rebuilt.
+- The base also remembers, by note and item, the check states that fell behind: the state in a line
+  that sync could not read or write while the item changed (see "Deleted copies, pasted copies and
+  broken markers").
 
 ### Conflicts
 
@@ -214,7 +218,7 @@ result: only A changed, so both copies become [x]
 ### New items without an ID
 
 A task line without an ID in a synced checklist is a new item. When sync runs (after the user
-stops typing, about one second; #9 and #10 fix the exact delay), the plugin adds
+stops typing: 1000 ms after the last change to the note), the plugin adds
 ` ^ci-<new id>` to the end of that line in the note being edited, through the editor, and
 writes the item to the other copies. The cursor stays before the ID, so typing goes on into the
 item's text. Task lines without an ID outside a synced checklist are not touched.
@@ -242,6 +246,17 @@ it. Task lines that already have a `ci-` ID keep it and become mirrors of their 
   or mirror that holds it until the user fixes it, and it shows a Notice. Examples are a `^ck-`
   line that does not follow a list and a blank line, and an invalid `ci-` ID. The other copies
   and mirrors keep syncing with each other, and so do other checklists.
+- A copy or mirror that sync skips or fails to write keeps its old check state while the others move
+  on. When it can sync again, that old state is not a change: the line gets the current state. Any
+  other state is a change the user made in the meantime, and it syncs. This also covers a copy that
+  is inside a code block for a while, such as below a fence the user has not closed yet. Known
+  limits: it is not tracked for an item ID that the user removes and adds back later, and one note
+  holding several copies of an item, of which only some were skipped or written, has a single
+  remembered state for all of them. An item that is not in the base yet (first run, or lost plugin
+  data) is not tracked either, so a copy that was broken at that time counts as changed once fixed.
+- Removing every item of a copy by hand leaves a `^ck-` line with no list. That is a broken
+  marker: the plugin skips the copy and shows a Notice. Removing every item is never propagated,
+  like deleting the copy; the other copies keep their items.
 
 ### Display
 
@@ -299,6 +314,10 @@ Live Preview, cursor on "Charger":
   notes with no `ck-` or `ci-` ID (check the current API first).
 - The index (#8) tracks items across the vault, not only checklists, because mirrors can be in
   any note.
+- Known limit: when a copy holds an item and also a mirror of it, removing the item line makes the
+  mirror the first occurrence of the ID in that copy, so the mirror becomes the list item and the
+  item stays in the checklist. To remove the item, remove both lines. Check state sync is not
+  affected, because items and mirrors sync the same state.
 - The Live Preview decoration is new v1 work that no existing issue covers. A command that
   inserts a mirror of one item is not planned for v1.
 - #11 refuses lists whose task lines already carry the user's own block IDs.

@@ -118,7 +118,7 @@ export class ChecklistIndex {
       }
     }
     return Array.from(byId)
-      .sort(([a], [b]) => compare(a, b))
+      .sort(([a], [b]) => compareCodePoints(a, b))
       .map(([id, copies]) => toChecklist(id, copies))
   }
 
@@ -131,12 +131,20 @@ export class ChecklistIndex {
   occurrences(itemId: string): readonly ItemOccurrence[] {
     return Array.from(this.notes)
       .flatMap(([path, entry]) => occurrencesIn(path, entry, itemId))
-      .sort((a, b) => compare(a.path, b.path) || a.range.start - b.range.start)
+      .sort((a, b) => compareCodePoints(a.path, b.path) || a.range.start - b.range.start)
   }
 
   /** Every ck-/ci- ID seen in the vault, with prefix. Pass to `newItemId` / `newChecklistId`. */
   usedIds(): ReadonlySet<string> {
     return new Set(Array.from(this.notes.values()).flatMap(({ ids }) => Array.from(ids)))
+  }
+
+  /** Notes that contain any of these IDs (with prefix), sorted by path (code point). */
+  pathsWith(ids: ReadonlySet<string>): readonly string[] {
+    return Array.from(this.notes)
+      .filter(([, entry]) => Array.from(entry.ids).some((id) => ids.has(id)))
+      .map(([path]) => path)
+      .sort(compareCodePoints)
   }
 
   /** Copies of one checklist, or of all, sorted by path (code point), then `idLine`. */
@@ -152,7 +160,8 @@ export class ChecklistIndex {
       )
       .sort(
         (a, b) =>
-          compare(a.location.path, b.location.path) || a.location.idLine - b.location.idLine,
+          compareCodePoints(a.location.path, b.location.path) ||
+          a.location.idLine - b.location.idLine,
       )
   }
 }
@@ -161,7 +170,7 @@ export class ChecklistIndex {
  * Order two strings by code point (ADR 0002), not by locale, so that every device gets the same
  * order. `<` alone compares UTF-16 code units, which puts U+10000 and above before U+E000-U+FFFF.
  */
-function compare(a: string, b: string): number {
+export function compareCodePoints(a: string, b: string): number {
   // Both strings are equal up to `i`, so `i` is at the start of a code point in both.
   for (let i = 0; i < a.length && i < b.length; ) {
     const left = a.codePointAt(i) ?? 0

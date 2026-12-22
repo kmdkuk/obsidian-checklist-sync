@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, settingsFromData } from './settings.js'
+import { DEFAULT_SETTINGS, savedBase, settingsFromData } from './settings.js'
 
 describe('settingsFromData', () => {
   it('returns a copy of the defaults for null', () => {
@@ -19,5 +19,19 @@ describe('settingsFromData', () => {
 
   it('keeps unknown keys so data from a newer version is not lost on save', () => {
     expect(settingsFromData({ foo: 1 })).toEqual({ foo: 1 })
+  })
+
+  it('leaves out the sync base', () => {
+    expect(settingsFromData({ foo: 1, syncBase: { items: {} } })).toStrictEqual({ foo: 1 })
+  })
+})
+
+describe('savedBase', () => {
+  it('returns the sync base as saved', () => {
+    expect(savedBase({ foo: 1, syncBase: { items: {} } })).toEqual({ items: {} })
+  })
+
+  it('returns undefined if there is no saved data', () => {
+    expect(savedBase(null)).toBeUndefined()
   })
 })
