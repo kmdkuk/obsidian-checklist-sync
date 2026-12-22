@@ -2,6 +2,12 @@
 scripts:
   # Project setup from AGENTS.md: tools from aqua.yaml, packages and git hooks.
   setup: |
-    aqua i -l && pnpm bootstrap
+    # Separate lines, because `set -e` ignores a failure on the left of `&&`.
+    aqua i -l
+    pnpm bootstrap
+    # Close the Setup tab on success. Setup runs with `set -e`, so a failure stops before this
+    # line and leaves the tab open with the error. The delay lets setup exit normally first, for
+    # wait-for-setup. Without --terminal, Orca would close the first terminal's tab instead.
+    ( sleep 1; orca terminal close --terminal "$ORCA_TERMINAL_HANDLE" --tab ) &
 # The Claude Code edit hook (.claude/hooks/lint-edited.ts) needs node_modules.
 setupAgentStartupPolicy: wait-for-setup
