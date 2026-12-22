@@ -6,6 +6,7 @@ import { PluginData } from './plugin_data.js'
 import { type ChecklistSyncSettings, savedBase, settingsFromData } from './settings.js'
 import { registerStateSync } from './state_sync_obsidian.js'
 import { baseFromData } from './sync_base.js'
+import { registerUnsyncCommand } from './unsync_command.js'
 import { registerChecklistIndex } from './vault_index.js'
 
 export default class ChecklistSyncPlugin extends Plugin {
@@ -34,6 +35,7 @@ export default class ChecklistSyncPlugin extends Plugin {
     })
     registerChecklistIndex(this, this.checklistIndex, startSync)
     registerMakeSyncedCommand(this, this.checklistIndex)
+    registerUnsyncCommand(this)
   }
 
   async saveSettings(): Promise<void> {
