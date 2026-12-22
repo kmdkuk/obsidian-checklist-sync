@@ -28,6 +28,7 @@ interface Loaded {
 /** The copy the single-note scenarios work on: the first one in path order. */
 interface Target {
   readonly path: string
+  readonly checklistId: string
   /** Its checklist ID and item IDs. */
   readonly ids: ReadonlySet<string>
   readonly firstItemId: string
@@ -39,7 +40,7 @@ function findTarget(notes: ReadonlyMap<string, string>): Target {
     const ids = copy?.items.flatMap(({ id }) => (id === undefined ? [] : [id])) ?? []
     const [firstItemId] = ids
     if (copy && firstItemId !== undefined) {
-      return { path, ids: new Set([copy.id, ...ids]), firstItemId }
+      return { path, checklistId: copy.id, ids: new Set([copy.id, ...ids]), firstItemId }
     }
   }
   throw new Error('The vault has no synced checklist')
@@ -54,13 +55,22 @@ async function indexedVault(notes: ReadonlyMap<string, string>): Promise<FakeVau
 async function benchParse(bench: Bench, { notes, params }: Loaded): Promise<void> {
   const texts = Array.from(notes.values())
   let copies = 0
+  let mirrors = 0
+  let diagnostics = 0
   await bench('parse', () => {
     copies = 0
+    mirrors = 0
+    diagnostics = 0
     for (const text of texts) {
-      copies += parseNote(text).checklists.length
+      const parsed = parseNote(text)
+      copies += parsed.checklists.length
+      mirrors += parsed.mirrors.length
+      diagnostics += parsed.diagnostics.length
     }
   }).run(RUN_OPTIONS)
+  expect(diagnostics).toBe(0)
   expect(copies).toBe(params.checklists * params.copies)
+  expect(mirrors).toBe(params.checklists)
 }
 
 async function benchIndexBuild(bench: Bench, { notes, params }: Loaded): Promise<void> {
@@ -70,7 +80,10 @@ async function benchIndexBuild(bench: Bench, { notes, params }: Loaded): Promise
     index = new ChecklistIndex()
     await new IndexUpdater(vault.noteSource, index).build()
   }).run(RUN_OPTIONS)
-  expect(index.listChecklists()).toHaveLength(params.checklists)
+  const checklists = index.listChecklists()
+  expect(checklists).toHaveLength(params.checklists)
+  const copies = checklists.reduce((sum, checklist) => sum + checklist.copies.length, 0)
+  expect(copies).toBe(params.checklists * params.copies)
 }
 
 async function benchIndexPaths(bench: Bench, { notes, params }: Loaded): Promise<void> {
@@ -95,16 +108,21 @@ async function benchIndexList(bench: Bench, { notes, params }: Loaded): Promise<
 
 async function benchNoteChange(bench: Bench, { notes, params }: Loaded): Promise<void> {
   const vault = await indexedVault(notes)
-  const { path } = findTarget(notes)
+  const { path, checklistId } = findTarget(notes)
   const text = vault.text(path)
+  let edits = 0
   // The same text with a newer time: the index reads and parses the note again.
   await bench('note-change', async () => {
+    edits += 1
     await vault.edit(path, text)
   }).run(RUN_OPTIONS)
   expect(vault.index.listChecklists()).toHaveLength(params.checklists)
+  const copy = vault.index.getChecklist(checklistId)?.copies.find((each) => each.path === path)
+  // The first mtime is 1, and each edit adds 1.
+  expect(copy?.mtime).toBe(1 + edits)
 }
 
-async function benchFullSync(bench: Bench, { notes }: Loaded): Promise<void> {
+async function benchFullSync(bench: Bench, { notes, params }: Loaded): Promise<void> {
   const vault = await indexedVault(notes)
   let sync = new StateSync(vault.syncIo, EMPTY_BASE)
   await bench('full-sync', async () => {
@@ -112,17 +130,21 @@ async function benchFullSync(bench: Bench, { notes }: Loaded): Promise<void> {
     await sync.syncAll()
   }).run(RUN_OPTIONS)
   // StateSync only logs its errors, so a failed sync shows in the result alone.
-  expect(sync.base.items.size).toBeGreaterThan(0)
+  expect(sync.base.checklists.size).toBe(params.checklists)
+  // Every used ID is a checklist ID or an item ID.
+  expect(sync.base.items.size).toBe(vault.index.usedIds().size - params.checklists)
   expect(vault.writeCount).toBe(0)
   expect(vault.notices).toStrictEqual([])
 }
 
-async function benchStateChange(bench: Bench, { notes }: Loaded): Promise<void> {
+async function benchStateChange(bench: Bench, { notes, params }: Loaded): Promise<void> {
   const vault = await indexedVault(notes)
   const { path, ids, firstItemId } = findTarget(notes)
   const sync = new StateSync(vault.syncIo, EMPTY_BASE)
   await sync.syncAll()
+  let toggles = 0
   const toggleFirstItem = async (): Promise<void> => {
+    toggles += 1
     const text = vault.text(path)
     const state = firstItemState(text, firstItemId) === ' ' ? 'x' : ' '
     const edits = stateEdits(text, new Map([[firstItemId, state]]))
@@ -134,8 +156,13 @@ async function benchStateChange(bench: Bench, { notes }: Loaded): Promise<void> 
   const states = vault.index
     .pathsWith(ids)
     .map((each) => firstItemState(vault.text(each), firstItemId))
-  expect(new Set(states)).toStrictEqual(new Set([firstItemState(vault.text(path), firstItemId)]))
-  expect(vault.writeCount).toBeGreaterThan(0)
+  const expected = firstItemState(vault.text(path), firstItemId)
+  expect(expected).toBeDefined()
+  // The copies and the mirror.
+  expect(states).toHaveLength(params.copies + 1)
+  expect(new Set(states)).toStrictEqual(new Set([expected]))
+  // Each toggle is written to the other copies and the mirror.
+  expect(vault.writeCount).toBe(toggles * params.copies)
   expect(vault.notices).toStrictEqual([])
 }
 

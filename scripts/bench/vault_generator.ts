@@ -4,6 +4,7 @@ import type { VaultParams } from './options.ts'
 /** Raise it whenever the generated text changes, so that stored vaults are not reused. */
 export const GENERATOR_VERSION = 1
 
+/** One note of a vault that is not written to disk yet. */
 export interface GeneratedNote {
   /** Relative to the vault, with `/`. */
   readonly path: string

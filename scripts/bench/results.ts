@@ -1,6 +1,7 @@
 // The stored form of a benchmark run, and the tables made from it. Node runs this file directly.
 import type { VaultParams } from './options.ts'
 
+/** The result of one scenario on one vault. */
 export interface BenchEntry {
   readonly scenario: string
   readonly vault: VaultParams
@@ -16,6 +17,7 @@ export interface BenchEntry {
   readonly samples: number
 }
 
+/** What `--save` writes: the results and the machine they were measured on. */
 export interface BenchReport {
   readonly formatVersion: 1
   readonly createdAt: string
@@ -34,6 +36,7 @@ export interface Latency {
   readonly samplesCount: number
 }
 
+/** One row of `bench:compare`: a result found in both reports or in only one. */
 export type Comparison =
   | {
       readonly kind: 'both'
@@ -46,6 +49,7 @@ export type Comparison =
   | { readonly kind: 'before-only'; readonly before: BenchEntry }
   | { readonly kind: 'after-only'; readonly after: BenchEntry }
 
+/** Keep the statistics that reports store, in a form that survives JSON. */
 export function toEntry(
   key: Pick<BenchEntry, 'scenario' | 'vault' | 'generatorVersion'>,
   { mean, p50, p99, moe, rme, samplesCount }: Latency,
@@ -73,6 +77,7 @@ export function reportFromJson(text: string): BenchReport {
   }
 }
 
+/** The table `pnpm bench` prints: one row per result. */
 export function summaryTable(report: BenchReport): string {
   const header = [...KEY_HEADER, 'mean', 'p50', 'p99', '±%', 'samples']
   const rows = report.entries.map((entry) => [
@@ -100,6 +105,7 @@ export function compareReports(before: BenchReport, after: BenchReport): readonl
   return [...compared, ...added]
 }
 
+/** The output of `bench:compare`, led by a warning for each difference in environment. */
 export function comparisonTable(before: BenchReport, after: BenchReport): string {
   const header = [...KEY_HEADER, 'before', 'after', 'change', 'note']
   const rows = compareReports(before, after).map(comparisonRow)

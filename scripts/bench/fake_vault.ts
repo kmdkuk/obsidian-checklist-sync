@@ -10,6 +10,7 @@ interface Note {
   readonly mtime: number
 }
 
+/** Stands in for Obsidian: keeps the index current and counts writes and notices. */
 export class FakeVault {
   readonly index = new ChecklistIndex()
   readonly notices: string[] = []

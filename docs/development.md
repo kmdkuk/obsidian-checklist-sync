@@ -51,10 +51,10 @@ change. The parser, the index and the sync run on generated vaults with a fake i
 Obsidian, so the times do not include Obsidian's file or editor work.
 
 ```sh
-pnpm bench                                       # 1000, 10000 and 50000 notes, all scenarios
+pnpm bench                                             # 1000, 10000 and 50000 notes, all scenarios
 pnpm bench --notes 10000
 pnpm bench --notes 1000,10000 --scenario parse,full-sync
-pnpm bench --checklists 200 --copies 10          # N checklists x M notes
+pnpm bench --notes 10000 --checklists 200 --copies 10  # N checklists x M notes
 pnpm bench --save .bench/before.json
 pnpm bench:compare .bench/before.json .bench/after.json
 ```

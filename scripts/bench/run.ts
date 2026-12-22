@@ -1,8 +1,8 @@
 // `pnpm bench`: prepares the vaults, runs scenarios.bench.ts in Vitest and prints the results.
 // Vitest 5 cannot write or compare results itself, so this does.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
-import { basename, dirname } from 'node:path'
+import { basename, dirname, sep } from 'node:path'
 import { startVitest } from 'vitest/node'
 import type { BenchVault } from './context.ts'
 import { type BenchOptions, parseBenchArgs, SCENARIOS, USAGE } from './options.ts'
@@ -11,6 +11,20 @@ import { GENERATOR_VERSION } from './vault_generator.ts'
 import { ensureVault, VAULT_ROOT } from './vault_store.ts'
 
 type Vitest = Awaited<ReturnType<typeof startVitest>>
+
+/** Why results cannot be saved to this path, or undefined if it can name a file. */
+export function savePathError(path: string): string | undefined {
+  const namesDirectory =
+    path.endsWith('/') ||
+    path.endsWith(sep) ||
+    statSync(path, { throwIfNoEntry: false })?.isDirectory() === true
+  return namesDirectory ? `--save needs a file path, not a directory: "${path}"` : undefined
+}
+
+/** True once anything set a failing exit code; Vitest uses more codes than 1. */
+function hasFailed(): boolean {
+  return Number(process.exitCode ?? 0) !== 0
+}
 
 function prepareVaults({ vaults }: BenchOptions): readonly BenchVault[] {
   return vaults.map((params) => {
@@ -29,7 +43,7 @@ function collectEntries(vitest: Vitest, vaults: readonly BenchVault[]): readonly
     const scenario = SCENARIOS.find((name) => name === testCase.name)
     const vault = testCase.parent.type === 'suite' ? byName.get(testCase.parent.name) : undefined
     const latency = testCase.benchmarks()[0]?.tasks[0]?.latency
-    return scenario && vault && latency
+    return scenario && vault && latency && testCase.result().state === 'passed'
       ? [toEntry({ scenario, vault, generatorVersion: GENERATOR_VERSION }, latency)]
       : []
   })
@@ -60,8 +74,8 @@ async function measure(
   try {
     const entries = collectEntries(vitest, vaults)
     const expected = vaults.length * options.scenarios.length
-    // Vitest sets the exit code when a test or hook fails.
-    return process.exitCode !== 1 && entries.length === expected ? entries : undefined
+    // Vitest sets the exit code when a test or hook fails, it is interrupted or a worker dies.
+    return !hasFailed() && entries.length === expected ? entries : undefined
   } finally {
     await vitest.close()
   }
@@ -71,13 +85,21 @@ async function run(options: BenchOptions): Promise<void> {
   const { savePath } = options
   // Before measuring, so that a wrong path does not fail only after minutes.
   if (savePath !== undefined) {
+    const error = savePathError(savePath)
+    if (error !== undefined) {
+      console.error(error)
+      process.exitCode = 1
+      return
+    }
     mkdirSync(dirname(savePath), { recursive: true })
   }
   const vaults = prepareVaults(options)
   const entries = await measure(options, vaults)
   if (!entries) {
     console.error('Benchmarks failed or gave incomplete results; nothing was saved.')
-    process.exitCode = 1
+    if (!hasFailed()) {
+      process.exitCode = 1
+    }
     return
   }
   const report: BenchReport = {

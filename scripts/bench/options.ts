@@ -11,6 +11,7 @@ export const SCENARIOS = [
   'state-change',
 ] as const
 
+/** Name of one measured operation, as `--scenario` takes it. */
 export type Scenario = (typeof SCENARIOS)[number]
 
 /** Size of one generated vault. */
@@ -22,6 +23,7 @@ export interface VaultParams {
   readonly copies: number
 }
 
+/** What `pnpm bench` was asked to do, with the defaults filled in. */
 export interface BenchOptions {
   readonly vaults: readonly VaultParams[]
   readonly scenarios: readonly Scenario[]
