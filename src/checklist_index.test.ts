@@ -36,6 +36,16 @@ describe('ChecklistIndex', () => {
     expect(index.usedIds().size).toBe(0)
   })
 
+  it('finds the notes with any of the given IDs, sorted by path', () => {
+    const index = indexOf({
+      'c.md': PASSPORT,
+      'b.md': '- [ ] Other ^ci-other',
+      'a.md': '- [ ] Broken ^ck-aaaaaaaa',
+    })
+    expect(index.pathsWith(new Set([ID, 'ci-p3x7ka']))).toEqual(['a.md', 'c.md'])
+    expect(index.pathsWith(new Set())).toEqual([])
+  })
+
   it('returns the content without ranges and the place of a copy', () => {
     const index = new ChecklistIndex()
     set(index, 'a.md', list('- Trip\n- [ ] Passport ^ci-p3x7ka'), 5)

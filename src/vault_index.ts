@@ -2,8 +2,15 @@ import { type Plugin, type TAbstractFile, TFile, type Vault } from 'obsidian'
 import type { ChecklistIndex } from './checklist_index.js'
 import { IndexUpdater, type NoteFile, type NoteSource } from './index_updater.js'
 
-/** Index the vault once the layout is ready, and keep the index up to date. */
-export function registerChecklistIndex(plugin: Plugin, index: ChecklistIndex): void {
+/**
+ * Index the vault once the layout is ready, and keep the index up to date. `onBuilt` runs once,
+ * after every note was read, unless the plugin was unloaded before that.
+ */
+export function registerChecklistIndex(
+  plugin: Plugin,
+  index: ChecklistIndex,
+  onBuilt: () => void = () => undefined,
+): void {
   // Obsidian does not cancel `onLayoutReady` callbacks when a plugin unloads, and events
   // registered after that would never be released.
   let unloaded = false
@@ -43,7 +50,17 @@ export function registerChecklistIndex(plugin: Plugin, index: ChecklistIndex): v
         }
       }),
     )
-    void updater.build()
+    const build = async (): Promise<void> => {
+      try {
+        await updater.build()
+        if (!unloaded) {
+          onBuilt()
+        }
+      } catch (error) {
+        console.error('Failed to build the checklist index', error)
+      }
+    }
+    void build()
   })
 }
 
@@ -65,6 +82,7 @@ function toNoteFile(file: TFile): NoteFile {
   return { path: file.path, mtime: file.stat.mtime }
 }
 
-function isNote(file: TAbstractFile): file is TFile {
+/** True for a Markdown file. */
+export function isNote(file: TAbstractFile): file is TFile {
   return file instanceof TFile && file.extension === 'md'
 }
