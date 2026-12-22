@@ -75,22 +75,23 @@ type PaneAction =
   | { readonly kind: 'append'; readonly line: number; readonly text: string }
 
 /**
- * Do something in the open editor of a note, focused or not, and return what it shows. The note must
- * be open in exactly one pane, see `openSideBySide`.
+ * Do something in the open editor of a note, focused or not, and return what it shows. Without
+ * `pane`, a 0-based number, the note must be open in exactly one pane, see `openSideBySide`.
  */
 async function inPane(
   path: string,
   action: PaneAction,
+  pane?: number,
 ): Promise<{ text: string; cursor: { line: number; ch: number } }> {
   return browser.executeObsidian(
-    ({ app, obsidian }, notePath, todo) => {
+    ({ app, obsidian }, notePath, todo, paneNumber) => {
       const views = app.workspace
         .getLeavesOfType('markdown')
         .flatMap(({ view }) => (view instanceof obsidian.MarkdownView ? [view] : []))
         .filter((view) => view.file?.path === notePath)
-      const [view] = views
-      if (!view || views.length > 1) {
-        throw new Error(`${notePath} is open in ${views.length} panes, expected 1`)
+      const view = views[paneNumber ?? 0]
+      if (!view || (paneNumber === undefined && views.length > 1)) {
+        throw new Error(`Pane ${paneNumber ?? 'only'} of ${notePath} not found in ${views.length}`)
       }
       const { editor } = view
       if (todo.kind === 'undo') {
@@ -110,29 +111,38 @@ async function inPane(
     },
     path,
     action,
+    pane,
   )
 }
 
-async function waitForPaneText(path: string, text: string): Promise<void> {
-  await browser.waitUntil(async () => (await inPane(path, { kind: 'read' })).text.includes(text), {
-    timeout: SYNC_TIMEOUT,
-    timeoutMsg: `"${text}" did not appear in the editor of ${path}`,
-  })
+async function waitForPaneText(path: string, text: string, pane?: number): Promise<void> {
+  await browser.waitUntil(
+    async () => (await inPane(path, { kind: 'read' }, pane)).text.includes(text),
+    {
+      timeout: SYNC_TIMEOUT,
+      timeoutMsg: `"${text}" did not appear in the editor of ${path}`,
+    },
+  )
 }
 
-/** Close every note, then open two next to each other, so that each is open in one pane. */
-async function openSideBySide(left: string, right: string): Promise<void> {
-  await browser.executeObsidian(({ app }) => {
-    app.workspace.detachLeavesOfType('markdown')
-  })
-  await obsidianPage.openFile(left)
+/** Open a note in a new pane next to the active one. */
+async function openInSplit(notePath: string): Promise<void> {
   await browser.executeObsidian(async ({ app, obsidian }, path) => {
     const file = app.vault.getAbstractFileByPath(path)
     if (!(file instanceof obsidian.TFile)) {
       throw new Error(`${path} does not exist`)
     }
     await app.workspace.getLeaf('split').openFile(file)
-  }, right)
+  }, notePath)
+}
+
+/** Close every note, then open two next to each other, each in a pane of its own. */
+async function openSideBySide(left: string, right: string): Promise<void> {
+  await browser.executeObsidian(({ app }) => {
+    app.workspace.detachLeavesOfType('markdown')
+  })
+  await obsidianPage.openFile(left)
+  await openInSplit(right)
 }
 
 describe('sync check states', () => {
@@ -226,4 +236,31 @@ describe('sync check states of two open editors', () => {
       timeoutMsg: 'The undo in A did not reach B',
     })
   })
+
+  for (const { pane, state } of [
+    { pane: 0, state: '!' },
+    { pane: 1, state: '>' },
+  ]) {
+    it(`keeps a synced state on undo in pane ${pane} of a note open in two`, async () => {
+      await openSideBySide(COPY_A, COPY_A)
+      await openInSplit(COPY_B)
+      const { text } = await inPane(COPY_A, { kind: 'read' }, 0)
+      await inPane(COPY_A, { kind: 'append', line: 0, text: ' edited' }, 0)
+      await waitForPaneText(COPY_A, '# Copy A edited', 1)
+      await inPane(COPY_B, { kind: 'set-state', line: TENT_LINE, state })
+      await waitForPaneText(COPY_A, `- [${state}] Tent`, 0)
+      await waitForPaneText(COPY_A, `- [${state}] Tent`, 1)
+
+      await inPane(COPY_A, { kind: 'undo' }, pane)
+
+      // The undo reverts the last edit by the user, not the sync, and Obsidian copies the result.
+      const expected = text.replace(/\[.\] Tent/u, `[${state}] Tent`)
+      expect((await inPane(COPY_A, { kind: 'read' }, pane)).text).toBe(expected)
+      await browser.waitUntil(
+        async () => (await inPane(COPY_A, { kind: 'read' }, 1 - pane)).text === expected,
+        { timeoutMsg: 'The undo did not reach the other pane' },
+      )
+      expect((await inPane(COPY_B, { kind: 'read' })).text).toContain(`- [${state}] Tent`)
+    })
+  }
 })

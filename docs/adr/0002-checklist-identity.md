@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-21
-- Amended: 2026-12-22 (#9)
+- Amended: 2026-12-22 (#9, #47)
 
 ## Context
 
@@ -198,6 +198,15 @@ copy A: - [x] Passport ^ci-p3x7ka   - [ ] Charger ^ci-x9a0de
 copy B: - [ ] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de
 result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and B)
 ```
+
+### Undo
+
+- Undo never reverts a write by sync, because that would count as a new edit and spread to the other
+  copies. Writes to open notes stay out of the undo history. A note open in several panes is written
+  in each of them: Obsidian copies a change in one pane to the others as an ordinary change, which
+  undo there would revert.
+- Known limit: a pane that is in Reading view during the write gets the new text from Obsidian when
+  it goes back to editing, as an ordinary change. Undo in that pane then reverts the sync.
 
 ### Startup and bulk changes
 
