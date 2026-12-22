@@ -17,7 +17,7 @@ overrides:
   wdio-obsidian-service>tar: ^8.0.2
   # mocha only calls glob.hasMagic(), new glob.Glob() and minimatch(), which glob 14 and
   # minimatch 11 keep.
-  mocha>glob: ^14.0.6
+  mocha>glob: ^15.0.0
   mocha>minimatch: ^11.0.8
   # readdir-glob 4 only moves to minimatch 11.
   archiver>readdir-glob: ^4.0.0
