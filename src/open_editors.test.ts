@@ -2,7 +2,7 @@ import { type ChangeSpec, EditorState, Transaction } from '@codemirror/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EditorNote } from './editor_entry.js'
 import { type EditorHandle, OpenEditors } from './open_editors.js'
-import { type StateEdit, stateEdits } from './state_writer.js'
+import { applyStateEdits, stateEdits } from './state_writer.js'
 
 const NOTE = '- [ ] A ^ci-a\n- [ ] B ^ci-b'
 
@@ -71,7 +71,9 @@ class Workspace {
 
   /** Let sync write a state to a note. */
   sync(path: string, id: string, state: string): boolean {
-    return this.editors.write(path, (text) => stateEdits(text, new Map([[id, state]])))
+    return this.editors.write(path, (text) =>
+      applyStateEdits(text, stateEdits(text, new Map([[id, state]]))),
+    )
   }
 
   lineTimes(path = 'a.md'): ReadonlyMap<number, number> | undefined {
@@ -117,6 +119,47 @@ describe('OpenEditors', () => {
     expect(workspace.lineTimes()).toEqual(new Map([[1, 50]]))
   })
 
+  it('remembers when the user last edited the note, also if a line was removed', () => {
+    const view = workspace.open()
+    expect(workspace.editors.read('a.md')?.editedAt).toBeUndefined()
+    view.edit({ from: 0, to: '- [ ] A ^ci-a\n'.length })
+    vi.setSystemTime(100)
+    workspace.sync('a.md', 'ci-b', 'x')
+
+    expect(workspace.editors.read('a.md')).toMatchObject({ editedAt: 50, lineTimes: new Map() })
+
+    view.note = { path: 'b.md', isEditing: true }
+    view.edit({ from: 0, to: view.text.length, insert: NOTE }, 'set')
+    expect(workspace.editors.read('b.md')?.editedAt).toBeUndefined()
+  })
+
+  it('writes whole lines without moving the times of the others', () => {
+    const view = workspace.open()
+    view.setState(1, 'x')
+    workspace.editors.write('a.md', () => '- [ ] New ^ci-c\n- [ ] A ^ci-a\n- [x] B ^ci-b')
+
+    expect(workspace.lineTimes()).toEqual(new Map([[2, 50]]))
+    expect(workspace.edited).toEqual(['a.md'])
+  })
+
+  it('writes nothing if the edit throws', () => {
+    const view = workspace.open()
+
+    expect(() =>
+      workspace.editors.write('a.md', () => {
+        throw new Error('outdated')
+      }),
+    ).toThrow('outdated')
+    expect(view.text).toBe(NOTE)
+  })
+
+  it('knows the IDs in the notes that are open for editing', () => {
+    workspace.open('a.md')
+    workspace.open('b.md', '- [ ] C ^ci-c').note = { path: 'b.md', isEditing: false }
+
+    expect(workspace.editors.usedIds()).toEqual(new Set(['ci-a', 'ci-b']))
+  })
+
   it('does not report its own write', () => {
     workspace.open()
     workspace.sync('a.md', 'ci-a', 'x')
@@ -156,19 +199,21 @@ describe('OpenEditors', () => {
     ])
   })
 
-  it('computes the edits once and leaves a pane with another text to Obsidian', () => {
+  it('writes to no pane if the edit does not fit the text of one of them', () => {
     const first = workspace.open()
     const second = workspace.open()
     // Obsidian has not copied this edit to the first pane yet.
     second.edit({ from: 0, insert: 'new\n' })
-    const edit = vi.fn<(text: string) => readonly StateEdit[]>((text) =>
-      stateEdits(text, new Map([['ci-a', 'x']])),
-    )
-    workspace.editors.write('a.md', edit)
 
-    expect(edit).toHaveBeenCalledOnce()
-    expect(first.text).toBe('- [x] A ^ci-a\n- [ ] B ^ci-b')
-    expect(second.text).toBe(`new\n${NOTE}`)
+    expect(() =>
+      workspace.editors.write('a.md', (text) => {
+        if (text !== NOTE) {
+          throw new Error('outdated')
+        }
+        return 'written'
+      }),
+    ).toThrow('outdated')
+    expect([first.text, second.text]).toEqual([NOTE, `new\n${NOTE}`])
   })
 
   it('leaves a pane in Reading view to Obsidian', () => {

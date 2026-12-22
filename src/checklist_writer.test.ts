@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import {
-  type BodyLine,
   type ChecklistContent,
   type ChecklistItemContent,
   type ItemContent,
   parseNote,
 } from './checklist_parser.js'
-import { applyChecklist, applyMirror } from './checklist_writer.js'
+import {
+  applyChecklist,
+  applyMirror,
+  bullet,
+  checklist,
+  continuation,
+  item,
+  itemOwner,
+  rewrite,
+} from './checklist_writer_fixture.js'
 
 const TRIP = `- Bring these on every trip
 - [ ] Passport ^ci-p3x7ka
@@ -17,30 +25,6 @@ const TRIP = `- Bring these on every trip
 
 ^ck-k7f2m9qa
 `
-
-function item(
-  name: string,
-  { depth = 0, state = ' ', lines = [] }: Partial<ChecklistItemContent> = {},
-): ChecklistItemContent {
-  return { id: `ci-${name}`, text: name, depth, state, lines }
-}
-
-function bullet(text: string, depth = 1): BodyLine {
-  return { kind: 'bullet', depth, text }
-}
-
-function continuation(text: string, depth = 1): BodyLine {
-  return { kind: 'text', depth, text }
-}
-
-/** Says that another checklist owns `ci-m`. */
-function itemOwner(id: string): string | undefined {
-  return id === 'ci-m' ? 'ck-two' : undefined
-}
-
-function checklist(...items: ChecklistItemContent[]): ChecklistContent {
-  return { preamble: [], items }
-}
 
 /** Content of the first checklist in the note, without IDs of the place it is in. */
 function firstContent(markdown: string): ChecklistContent {
@@ -60,13 +44,6 @@ function firstContent(markdown: string): ChecklistContent {
   }
 }
 
-/** Apply content to a note that is only one checklist, and return the list lines. */
-function rewrite(list: string, content: ChecklistContent): string {
-  const result = applyChecklist(`${list}\n\n^ck-one`, 'ck-one', content)
-  expect(result.endsWith('\n\n^ck-one')).toBe(true)
-  return result.slice(0, -'\n\n^ck-one'.length)
-}
-
 describe('applyChecklist round trip', () => {
   it.each([
     TRIP,
@@ -74,7 +51,7 @@ describe('applyChecklist round trip', () => {
     '-   [ ] a\n-  b  \n\n^ck-one',
     '1. [ ] a\n1. [ ] b ^ci-b  \n1. [ ] c\n\n^ck-one\n',
     '* [ ] a\n    + [ ] b\n  1) c\n\ttext\n\n ^ck-one ',
-    '- [ ] a ^ci-a\n- [x] a ^ci-a\n- [ ] b\n\n^ck-one',
+    '- [ ] a ^ci-a\n- [ ] a ^ci-a\n- [ ] b\n\n^ck-one',
   ])('does not change %j', (markdown) => {
     const { checklists } = parseNote(markdown)
     expect(checklists).toHaveLength(1)
@@ -84,10 +61,12 @@ describe('applyChecklist round trip', () => {
   })
 
   it('writes lines at the depth of the parent task and above so that they read the same', () => {
-    const content = firstContent('- [ ] A\n  - [ ] B\n  text\n- note\n- [ ] C\n\n^ck-one')
+    const content = firstContent(
+      '- [ ] A ^ci-a\n  - [ ] B ^ci-b\n  text\n- note\n- [ ] C ^ci-c\n\n^ck-one',
+    )
     expect(content.items[1]?.lines).toEqual([continuation('text', 0), bullet('note', -1)])
-    const written = applyChecklist('* [ ] old\n\n^ck-one', 'ck-one', content)
-    expect(written).toBe('* [ ] A\n\t* [ ] B\n\ttext\n* note\n* [ ] C\n\n^ck-one')
+    const written = applyChecklist('* [ ] old ^ci-a\n\n^ck-one', 'ck-one', content)
+    expect(written).toBe('* [ ] A ^ci-a\n\t* [ ] B ^ci-b\n\ttext\n* note\n* [ ] C ^ci-c\n\n^ck-one')
     expect(firstContent(written)).toEqual(content)
   })
 })
@@ -95,7 +74,7 @@ describe('applyChecklist round trip', () => {
 describe('applyChecklist scope', () => {
   it('does not touch anything outside the list', () => {
     const before = '---\nk: v\n---\n# Trip  \r\ntext\n\n'
-    const after = '\n \n ^ck-one \r\n\n- [ ] a ^ci-a\n- [ ] b\n\n^ck-two\n\n```\n- [ ] a ^ci-a'
+    const after = '\n \n ^ck-one \r\n\n- [ ] c ^ci-c\n- [ ] b\n\n^ck-two\n\n```\n- [ ] a ^ci-a'
     expect(
       applyChecklist(
         `${before}- [ ] a ^ci-a${after}`,
@@ -114,12 +93,8 @@ describe('applyChecklist scope', () => {
   it('changes only the checklist with the ID', () => {
     const list = '- [ ] a ^ci-a\n\n'
     expect(
-      applyChecklist(
-        `${list}^ck-one\n\n${list}^ck-two`,
-        'ck-two',
-        checklist(item('a', { state: 'x' })),
-      ),
-    ).toBe(`${list}^ck-one\n\n- [x] a ^ci-a\n\n^ck-two`)
+      applyChecklist(`${list}^ck-one\n\n${list}^ck-two`, 'ck-two', checklist(item('a'), item('b'))),
+    ).toBe(`${list}^ck-one\n\n- [ ] a ^ci-a\n- [ ] b ^ci-b\n\n^ck-two`)
   })
 
   it('updates every copy and keeps the format of each', () => {
@@ -159,7 +134,7 @@ describe('applyChecklist scope', () => {
   })
 
   it('throws when a copy would have no lines left', () => {
-    expect(() => rewrite('- [ ] a ^ci-a', checklist())).toThrow('would have no lines left')
+    expect(() => rewrite('- [ ] a ^ci-a', checklist())).toThrow('Cannot write checklist ck-one')
   })
 })
 
@@ -182,23 +157,27 @@ describe('applyChecklist content', () => {
     ).toBe('- new\n\tmore\n- [ ] a ^ci-a')
   })
 
-  it('writes a preamble without items', () => {
-    expect(rewrite('- old\n- [ ] a ^ci-a', { preamble: [bullet('new', 0)], items: [] })).toBe(
-      '- new',
-    )
+  it('throws rather than leave a preamble without items', () => {
+    expect(() =>
+      rewrite('- old\n- [ ] a ^ci-a', { preamble: [bullet('new', 0)], items: [] }),
+    ).toThrow('Cannot write checklist ck-one')
   })
 
   it('writes the state exactly', () => {
     expect(rewrite('- [x] a ^ci-a', checklist(item('a', { state: 'X' })))).toBe('- [X] a ^ci-a')
   })
 
-  it('writes items without text or ID', () => {
+  it('writes items without text', () => {
     const empty = { depth: 0, state: ' ', text: '', lines: [bullet('')] }
-    expect(rewrite('- [ ] a', checklist(empty, { ...empty, id: 'ci-b', lines: [] }))).toBe(
-      '- [ ]\n\t-\n- [ ] ^ci-b',
-    )
+    expect(
+      rewrite('- [ ] a ^ci-a', checklist({ ...empty, id: 'ci-a' }, { ...empty, id: 'ci-b' })),
+    ).toBe('- [ ] ^ci-a\n\t-\n- [ ] ^ci-b\n\t-')
   })
 })
+
+function nested(name: string): ChecklistItemContent {
+  return item(name, { depth: 1 })
+}
 
 describe('applyChecklist format', () => {
   it('numbers an ordered list from its first number', () => {
@@ -208,7 +187,6 @@ describe('applyChecklist format', () => {
   })
 
   it('numbers nested items from 1 below each parent', () => {
-    const nested = (name: string): ChecklistItemContent => item(name, { depth: 1 })
     expect(
       rewrite(
         '2) [ ] a ^ci-a',
@@ -234,7 +212,7 @@ describe('applyChecklist format', () => {
     const content = firstContent(`${list.replace('[ ] a', '[x] a')}\n\n^ck-one`)
     const written = rewrite(list, content)
     expect(written).toBe(
-      '- [x] a ^ci-a\n    - [ ] b ^ci-b\n- [ ] c ^ci-c\n    - [ ] d ^ci-d\n        - [ ] e ^ci-e',
+      '- [x] a ^ci-a\n    - [ ] b ^ci-b\n- [ ] c ^ci-c\n  - [ ] d ^ci-d\n    - [ ] e ^ci-e',
     )
     expect(firstContent(`${written}\n\n^ck-one`)).toEqual(content)
   })
@@ -254,33 +232,37 @@ describe('applyChecklist format', () => {
 })
 
 describe('applyChecklist with mirrors in the copy', () => {
-  it('keeps the line offset of a mirror', () => {
+  it('keeps a mirror and its format below the item it was under', () => {
     expect(
       rewrite(
-        '- [ ] a ^ci-a\n- [ ] b ^ci-b\n*  [x] mirror ^ci-a  \n   note\n- [ ] c ^ci-c',
+        '- [ ] a ^ci-a\n- [ ] b ^ci-b\n*  [ ] a ^ci-a  \n- [ ] c ^ci-c',
         checklist(item('a'), item('new'), item('b'), item('c')),
       ),
-    ).toBe(
-      '- [ ] a ^ci-a\n- [ ] new ^ci-new\n*  [x] mirror ^ci-a  \n   note\n- [ ] b ^ci-b\n- [ ] c ^ci-c',
-    )
+    ).toBe('- [ ] a ^ci-a\n- [ ] new ^ci-new\n- [ ] b ^ci-b\n*  [ ] a ^ci-a  \n- [ ] c ^ci-c')
   })
 
   it('does not put a mirror between an item and its lines', () => {
     expect(
       rewrite(
-        '- [ ] a ^ci-a\n- [ ] m ^ci-a\n- [ ] b ^ci-b',
-        checklist(item('a', { lines: [bullet('1'), bullet('2')] }), item('b')),
+        '- [ ] b ^ci-b\n- [ ] b ^ci-b\n- [ ] a ^ci-a',
+        checklist(item('b', { lines: [bullet('1'), bullet('2')] }), item('c'), item('a')),
       ),
-    ).toBe('- [ ] a ^ci-a\n\t- 1\n\t- 2\n- [ ] m ^ci-a\n- [ ] b ^ci-b')
+    ).toBe('- [ ] b ^ci-b\n\t- 1\n\t- 2\n- [ ] b ^ci-b\n\t- 1\n\t- 2\n- [ ] c ^ci-c\n- [ ] a ^ci-a')
   })
 
-  it('puts mirrors past the new end at the end, in their order', () => {
+  it('keeps the order of mirrors whose items above are gone', () => {
     expect(
       rewrite(
-        '- [ ] a ^ci-a\n- [ ] b ^ci-b\n- [ ] c ^ci-c\n- [ ] m1 ^ci-a\n- [ ] m2 ^ci-a',
+        '- [ ] a ^ci-a\n- [ ] b ^ci-b\n- [ ] c ^ci-c\n* [ ] a ^ci-a\n+ [ ] a ^ci-a',
         checklist(item('a')),
       ),
-    ).toBe('- [ ] a ^ci-a\n- [ ] m1 ^ci-a\n- [ ] m2 ^ci-a')
+    ).toBe('- [ ] a ^ci-a\n* [ ] a ^ci-a\n+ [ ] a ^ci-a')
+  })
+
+  it('never puts a mirror above the item itself', () => {
+    expect(
+      rewrite('- [ ] a ^ci-a\n* [ ] a ^ci-a\n- [ ] b ^ci-b', checklist(item('b'), item('a'))),
+    ).toBe('- [ ] b ^ci-b\n- [ ] a ^ci-a\n* [ ] a ^ci-a')
   })
 
   it('keeps an item that another checklist owns', () => {
@@ -323,10 +305,12 @@ describe('applyMirror', () => {
     ).toBe('before\n  *  [x] new ^ci-a\n     + one\n        two\n  * [ ] other ^ci-b\nafter')
   })
 
-  it('updates a mirror in a copy and not the list item with the same ID', () => {
+  it('updates the list item and its mirror in the same copy', () => {
     expect(
       applyMirror('- [ ] old ^ci-a\n- [ ] b ^ci-b\n1. [ ] old ^ci-a\n\n^ck-one', 'ci-a', content),
-    ).toBe('- [ ] old ^ci-a\n- [ ] b ^ci-b\n1. [x] new ^ci-a\n\t- one\n\t\ttwo\n\n^ck-one')
+    ).toBe(
+      '- [x] new ^ci-a\n\t- one\n\t\ttwo\n- [ ] b ^ci-b\n1. [x] new ^ci-a\n\t- one\n\t\ttwo\n\n^ck-one',
+    )
   })
 
   it('updates every mirror of the item', () => {
@@ -338,7 +322,6 @@ describe('applyMirror', () => {
   it('updates an item that another checklist owns', () => {
     const markdown = '- [ ] a ^ci-a\n- [ ] m ^ci-m\n\n^ck-one'
     const update = { state: 'x', text: 'm', lines: [] }
-    expect(applyMirror(markdown, 'ci-m', update)).toBe(markdown)
     expect(
       applyMirror(markdown, 'ci-m', update, {
         itemOwner,
@@ -365,13 +348,12 @@ describe('applyMirror', () => {
     ).toBe('- [x] new ^ci-a\n\tsame\n\t- above')
   })
 
-  it('writes lines above the depth of a mirror in a copy', () => {
-    const written = applyMirror('- [ ] a ^ci-a\n  - [ ] a ^ci-a\n- [ ] b\n\n^ck-one', 'ci-a', {
-      ...content,
-      lines: [continuation('same', 0), bullet('above', -1), bullet('top', -3)],
-    })
+  it('nests every line of a mirror in a copy, so that the items below keep their depth', () => {
+    const copy = '- [ ] a ^ci-a\n  - [ ] m ^ci-m\n    - [ ] c ^ci-c\n\n^ck-one'
+    const lines = [continuation('same', 0), bullet('above', -1), bullet('top', -3)]
+    const written = applyMirror(copy, 'ci-m', { state: ' ', text: 'm', lines }, { itemOwner })
     expect(written).toBe(
-      '- [ ] a ^ci-a\n  - [x] new ^ci-a\n  same\n- above\n- top\n- [ ] b\n\n^ck-one',
+      '- [ ] a ^ci-a\n  - [ ] m ^ci-m\n    same\n    - above\n    - top\n    - [ ] c ^ci-c\n\n^ck-one',
     )
   })
 
@@ -379,11 +361,13 @@ describe('applyMirror', () => {
     const other = '- x\n    - y\n\n'
     const copy = '- [ ] a ^ci-a\n  - [ ] b ^ci-b\n'
     expect(
-      applyMirror(`${other}${copy}- [ ] a ^ci-a\n\n^ck-one`, 'ci-a', {
-        ...content,
-        lines: [bullet('one')],
-      }),
-    ).toBe(`${other}${copy}- [x] new ^ci-a\n  - one\n\n^ck-one`)
+      applyMirror(
+        `${other}${copy}- [ ] m ^ci-m\n\n^ck-one`,
+        'ci-m',
+        { ...content, lines: [bullet('one')] },
+        { itemOwner },
+      ),
+    ).toBe(`${other}${copy}- [x] new ^ci-m\n  - one\n\n^ck-one`)
   })
 
   it('numbers ordered lines from 1 in each run', () => {

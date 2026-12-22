@@ -193,8 +193,10 @@ describe('sync after unsyncing a copy', () => {
     }
 
     await change(io, sync, 'b.md', list('x'))
+    // The unsync is an edit, so its own sync follows.
+    await sync.noteChanged('a.md')
 
-    expect(io.text('a.md')).toBe(unsynced(list(' ')))
+    expect([io.text('a.md'), io.text('b.md')]).toEqual([unsynced(list(' ')), list('x')])
     expect(sync.base.behind.has('a.md')).toBe(false)
   })
 

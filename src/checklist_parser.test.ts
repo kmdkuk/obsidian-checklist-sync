@@ -346,3 +346,71 @@ describe('parseNote diagnostics', () => {
     ])
   })
 })
+
+function itemOwner(id: string): string {
+  return id === 'ci-other' ? 'ck-two' : 'ck-one'
+}
+
+describe('parseNote list diagnostics', () => {
+  it('reports a checklist whose list has no tasks', () => {
+    expect(parseNote('- intro\n\n^ck-one')).toMatchObject({
+      checklists: [],
+      diagnostics: [{ code: 'checklist-without-items', line: 2, checklistId: 'ck-one' }],
+    })
+  })
+
+  it.each(['- [ ] ', '- [ ] foo ^todo', '- [ ] M ^ci-other'])(
+    'reports a checklist with only %j once items need an ID',
+    (line) => {
+      const markdown = `- intro\n${line}\n\n^ck-one`
+
+      expect(parseNote(markdown, { itemOwner, requiresItemIds: true })).toMatchObject({
+        checklists: [],
+        mirrors: [],
+        diagnostics: [{ code: 'checklist-without-items', line: 3 }],
+      })
+    },
+  )
+
+  it.each(['', 'Some text', '\nSome text\n  more\n'])(
+    'reports a checklist that is split by %j, and leaves out both parts',
+    (between) => {
+      const markdown = `- [ ] a ^ci-a\n${between}\n- [ ] b ^ci-b\n\n^ck-one`
+
+      expect(parseNote(markdown, { itemOwner })).toMatchObject({
+        checklists: [],
+        mirrors: [],
+        diagnostics: [{ code: 'checklist-split', checklistId: 'ck-one' }],
+      })
+    },
+  )
+
+  it.each([
+    ['a heading', '- [ ] a ^ci-a\n\n# More\n- [ ] b ^ci-b\n\n^ck-one'],
+    ['a code block', '- [ ] a ^ci-a\n```\n```\n- [ ] b ^ci-b\n\n^ck-one'],
+    ['the ID of another copy', '- [ ] a ^ci-a\n\n^ck-one\n\n- [ ] b ^ci-b\n\n^ck-one'],
+    ['a broken checklist ID', '- [ ] a ^ci-a\n\n^ck-a_b\n\n- [ ] b ^ci-b\n\n^ck-one'],
+  ])('does not report a list above %s as split off', (_, markdown) => {
+    const { diagnostics } = parseNote(markdown, { itemOwner })
+
+    expect(diagnostics.map(({ code }) => code)).not.toContain('checklist-split')
+  })
+
+  it.each(['- [ ] b ^ci-b', '- [ ] other ^ci-other', '- [ ] no ID', '- note'])(
+    'does not report the list %j above as split off',
+    (above) => {
+      const markdown = `${above}\n\n- [ ] b ^ci-b\n\n^ck-one`
+
+      expect(parseNote(markdown, { itemOwner }).diagnostics).toEqual([])
+    },
+  )
+
+  it('reports only the copies with an item that two checklists claim', () => {
+    const markdown = '- [ ] a ^ci-a\n\n^ck-one\n\n- [ ] b ^ci-b\n\n^ck-one'
+
+    expect(parseNote(markdown, { contestedIds: new Set(['ci-a']) })).toMatchObject({
+      checklists: [{ idLine: 6 }],
+      diagnostics: [{ code: 'item-in-two-checklists', line: 2, checklistId: 'ck-one' }],
+    })
+  })
+})

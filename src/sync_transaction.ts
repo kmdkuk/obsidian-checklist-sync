@@ -1,5 +1,12 @@
-import { Annotation, type EditorState, Transaction } from '@codemirror/state'
+import {
+  Annotation,
+  type ChangeSet,
+  type EditorState,
+  type Text,
+  Transaction,
+} from '@codemirror/state'
 import type { StateEdit } from './state_writer.js'
+import { textChanges } from './text_changes.js'
 
 /**
  * Marks transactions made by sync, so that they do not count as edits by the user. The value holds
@@ -22,4 +29,29 @@ export function syncTransaction(state: EditorState, edits: readonly StateEdit[])
       Transaction.addToHistory.of(false),
     ],
   })
+}
+
+/** The same for a whole new text. Only what differs is replaced. Undefined if nothing does. */
+export function syncTextTransaction(state: EditorState, text: string): Transaction | undefined {
+  const changes = state.changes([...textChanges(state.doc.toString(), text)])
+  return changes.empty
+    ? undefined
+    : state.update({
+        changes,
+        annotations: [
+          SYNC_ANNOTATION.of(changedLines(changes, changes.apply(state.doc))),
+          Transaction.addToHistory.of(false),
+        ],
+      })
+}
+
+/** The 0-based numbers of the lines in the new document that the changes touch. */
+function changedLines(changes: ChangeSet, doc: Text): readonly number[] {
+  const lines = new Set<number>()
+  changes.iterChangedRanges((_fromA, _toA, from, to) => {
+    for (let { number } = doc.lineAt(from); number <= doc.lineAt(to).number; number++) {
+      lines.add(number - 1)
+    }
+  })
+  return Array.from(lines)
 }

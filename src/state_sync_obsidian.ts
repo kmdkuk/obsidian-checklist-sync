@@ -13,7 +13,6 @@ import type { EditorNote } from './editor_entry.js'
 import { OpenEditors } from './open_editors.js'
 import type { NoteSnapshot } from './read_note.js'
 import { StateSync, type SyncIo } from './state_sync.js'
-import { applyStateEdits } from './state_writer.js'
 import type { SyncBase } from './sync_base.js'
 import { isNote } from './vault_index.js'
 
@@ -27,7 +26,7 @@ export interface BaseStore {
 }
 
 /**
- * Sync check states between notes. Returns the function that starts it: call it once the index is
+ * Sync checklists between notes. Returns the function that starts it: call it once the index is
  * built. Changes made before that are found by the sync of the whole vault it begins with.
  */
 export function registerStateSync(
@@ -117,7 +116,7 @@ function obsidianIo(
   saveBase: (base: SyncBase) => void,
 ): SyncIo {
   return {
-    usedIds: () => index.usedIds(),
+    usedIds: () => new Set([...index.usedIds(), ...editors.usedIds()]),
     pathsWith: (ids) =>
       Array.from(new Set([...index.pathsWith(ids), ...editors.pathsWith(ids)])).sort(
         compareCodePoints,
@@ -134,7 +133,7 @@ function obsidianIo(
       if (!file) {
         throw new Error(`Note not found: ${path}`)
       }
-      await vault.process(file, (text) => applyStateEdits(text, edit(text)))
+      await vault.process(file, edit)
     },
     notice: (message) => {
       new Notice(message)
@@ -148,13 +147,9 @@ function editorSnapshot(file: TFile, editors: OpenEditors): NoteSnapshot | undef
   if (!open) {
     return undefined
   }
-  const { text, lineTimes } = open
-  // Saving the note also moves its mtime, but the lines without a time are older than the edits.
-  const mtime = Array.from(lineTimes.values()).reduce(
-    (oldest, time) => Math.min(oldest, time - 1),
-    file.stat.mtime,
-  )
-  return { path: file.path, text, mtime, lineTimes }
+  const { text, lineTimes, editedAt } = open
+  const { path, stat } = file
+  return { path, text, mtime: stat.mtime, lineTimes, ...(editedAt !== undefined && { editedAt }) }
 }
 
 async function fileSnapshot(vault: Vault, file: TFile): Promise<NoteSnapshot> {

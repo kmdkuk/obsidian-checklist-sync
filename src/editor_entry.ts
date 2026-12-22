@@ -23,6 +23,8 @@ export interface EditorEntry {
   // Per editor, not per note: with a note open in two panes both editors get every change, and
   // positions must be moved once per document.
   readonly lineTimes: readonly LineTime[]
+  /** When the user last edited the note here, in ms. Removed lines leave no other trace. */
+  readonly editedAt: number | undefined
   /** The lines whose state sync wrote: undo can break those, see undo_repair.ts. */
   readonly syncedLines: readonly SyncedLine[]
   /** States to put back if an undo broke them. Empty except right after an undo or redo. */
@@ -37,7 +39,7 @@ export interface EntryUpdate {
 
 /** The entry of an editor that nothing is known about yet. */
 export function newEntry(path: string | undefined): EditorEntry {
-  return { path, lineTimes: [], syncedLines: [], beforeUndo: [] }
+  return { path, lineTimes: [], editedAt: undefined, syncedLines: [], beforeUndo: [] }
 }
 
 /** The entry after an update. `note` is what the editor shows now, `time` the current time. */
@@ -66,7 +68,7 @@ export function nextEntry(
     return { entry: moved, isUserEdit: false }
   }
   const lineTimes = withEditedLines(moved.lineTimes, update, time)
-  return { entry: { ...moved, lineTimes }, isUserEdit: true }
+  return { entry: { ...moved, lineTimes, editedAt: time }, isUserEdit: true }
 }
 
 /** The entry with its positions moved to the document after the update. */
@@ -80,6 +82,7 @@ function movedEntry(entry: EditorEntry, update: EditorUpdate): EditorEntry {
   return {
     path: entry.path,
     lineTimes: withMovedLines(entry.lineTimes, update),
+    editedAt: entry.editedAt,
     syncedLines: withMovedLines(entry.syncedLines, update),
     beforeUndo: withMovedLines(beforeUndo, update),
   }

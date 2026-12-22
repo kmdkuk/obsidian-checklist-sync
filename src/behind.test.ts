@@ -1,23 +1,35 @@
 import { describe, expect, it } from 'vitest'
-import { skippedItems, withBehind, withMovedNote } from './behind.js'
+import { NOT_BEHIND, skippedIds, withBehind, withMovedNote } from './behind.js'
 import { parseNote } from './checklist_parser.js'
-import { itemLines } from './state_writer.js'
-import { EMPTY_BASE, type SyncBase } from './sync_base.js'
+import { type BehindNote, EMPTY_BASE, type SyncBase } from './sync_base.js'
 
-const NOTHING: ReadonlyMap<string, string> = new Map()
-const BASE: SyncBase = { ...EMPTY_BASE, behind: new Map([['a.md', new Map([['ci-a', ' ']])]]) }
-
-function brokenIn(markdown: string): readonly string[] {
-  return Array.from(skippedItems(markdown, itemLines(parseNote(markdown))).broken)
+/** Items with only a state. */
+function items(states: Readonly<Record<string, string>>): BehindNote {
+  const entries = Object.entries(states).map(
+    ([id, state]) => [id, { state, text: 'A', lines: [] }] as const,
+  )
+  return { items: new Map(entries), checklists: new Map() }
 }
 
-describe('skippedItems', () => {
+/** A checklist with these items. */
+function checklist(id: string, ...itemIds: readonly string[]): BehindNote {
+  const structure = itemIds.map((itemId) => ({ id: itemId, depth: 0 }))
+  return { items: new Map(), checklists: new Map([[id, { preamble: [], items: structure }]]) }
+}
+
+const BASE: SyncBase = { ...EMPTY_BASE, behind: new Map([['a.md', items({ 'ci-a': ' ' })]]) }
+
+function brokenIn(markdown: string): readonly string[] {
+  return Array.from(skippedIds(markdown, parseNote(markdown)).broken)
+}
+
+describe('skippedIds', () => {
   it('finds nothing in a healthy note', () => {
     expect(brokenIn('- [ ] A ^ci-a\n- [ ] A ^ci-a\n\n^ck-a\n\n- [ ] B ^ci-b')).toEqual([])
   })
 
-  it('finds every item of a copy with a broken marker', () => {
-    expect(brokenIn('- [ ] A ^ci-a\n- [ ] B ^ci-b!\n\n^ck-a')).toEqual(['ci-a', 'ci-b'])
+  it('finds the ID and every item of a copy with a broken marker', () => {
+    expect(brokenIn('- [ ] A ^ci-a\n- [ ] B ^ci-b!\n\n^ck-a')).toEqual(['ci-a', 'ci-b', 'ck-a'])
   })
 
   it('finds an ID on a line without a checkbox', () => {
@@ -39,7 +51,7 @@ describe('skippedItems', () => {
   it('keeps items apart that are only in code blocks or frontmatter', () => {
     const markdown = '---\na: ^ci-a\n---\n- B ^ci-b\n- [ ] C ^ci-c\n```\n^ci-b ^ci-c ^ci-d\n```'
 
-    expect(skippedItems(markdown, itemLines(parseNote(markdown)))).toEqual({
+    expect(skippedIds(markdown, parseNote(markdown))).toEqual({
       broken: new Set(['ci-b']),
       hidden: new Set(['ci-a', 'ci-d']),
     })
@@ -47,52 +59,49 @@ describe('skippedItems', () => {
 })
 
 describe('withBehind', () => {
-  it('adds entries but keeps the state of an existing one', () => {
-    const added = new Map([
-      ['ci-a', 'x'],
-      ['ci-b', 'x'],
-    ])
+  const update = {
+    path: 'a.md',
+    added: NOT_BEHIND,
+    replaced: NOT_BEHIND,
+    cleared: new Set<string>(),
+  }
 
-    expect(
-      withBehind(BASE, [{ path: 'a.md', added, replaced: NOTHING, cleared: new Set() }]).behind,
-    ).toEqual(
-      new Map([
-        [
-          'a.md',
-          new Map([
-            ['ci-a', ' '],
-            ['ci-b', 'x'],
-          ]),
-        ],
-      ]),
+  it('adds entries but keeps the content of an existing one', () => {
+    const added = items({ 'ci-a': 'x', 'ci-b': 'x' })
+
+    expect(withBehind(BASE, [{ ...update, added }]).behind).toEqual(
+      new Map([['a.md', items({ 'ci-a': ' ', 'ci-b': 'x' })]]),
     )
   })
 
-  it('replaces the state of an existing entry after a failed write', () => {
-    const update = {
-      added: NOTHING,
-      replaced: new Map([['ci-a', '-']]),
-      cleared: new Set(['ci-a']),
-    }
+  it('replaces the content of an existing entry after a failed write', () => {
+    const replaced = items({ 'ci-a': '-' })
 
-    expect(withBehind(BASE, [{ ...update, path: 'a.md' }]).behind).toEqual(
-      new Map([['a.md', new Map([['ci-a', '-']])]]),
+    expect(withBehind(BASE, [{ ...update, replaced, cleared: new Set(['ci-a']) }]).behind).toEqual(
+      new Map([['a.md', replaced]]),
     )
+  })
+
+  it('handles checklists in the same way', () => {
+    const first = withBehind(EMPTY_BASE, [{ ...update, added: checklist('ck-a', 'ci-a') }])
+    const second = withBehind(first, [{ ...update, added: checklist('ck-a', 'ci-b') }])
+
+    expect(first.behind).toEqual(new Map([['a.md', checklist('ck-a', 'ci-a')]]))
+    expect(second).toBe(first)
+    expect(withBehind(first, [{ ...update, cleared: new Set(['ck-a']) }]).behind.size).toBe(0)
   })
 
   it('drops a note without entries', () => {
-    const update = { path: 'a.md', added: NOTHING, replaced: NOTHING, cleared: new Set(['ci-a']) }
-
-    expect(withBehind(BASE, [update]).behind.size).toBe(0)
+    expect(withBehind(BASE, [{ ...update, cleared: new Set(['ci-a']) }]).behind.size).toBe(0)
   })
 
   it('returns the same base if nothing changes', () => {
-    const update = { added: NOTHING, replaced: NOTHING, cleared: new Set(['ci-b']) }
+    const cleared = new Set(['ci-b'])
 
     expect(
       withBehind(BASE, [
-        { ...update, path: 'a.md' },
-        { ...update, path: 'b.md' },
+        { ...update, cleared },
+        { ...update, path: 'b.md', cleared },
       ]),
     ).toBe(BASE)
   })

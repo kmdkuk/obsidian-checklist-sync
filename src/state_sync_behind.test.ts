@@ -101,7 +101,17 @@ describe('StateSync with a copy that fell behind', () => {
     io.failingReads.add('c.md')
     // The failure must not matter for other items of the same sync.
     await change(io, sync, 'a.md', list('x', 'x'))
-    expect(sync.base.behind).toEqual(new Map([['c.md', new Map([['ci-a', ' ']])]]))
+    expect(sync.base.behind).toEqual(
+      new Map([
+        [
+          'c.md',
+          {
+            items: new Map([['ci-a', { state: ' ', text: 'Passport', lines: [] }]]),
+            checklists: new Map(),
+          },
+        ],
+      ]),
+    )
     io.failingReads.clear()
 
     await sync.noteChanged('c.md')

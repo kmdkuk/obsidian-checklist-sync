@@ -2,7 +2,6 @@
 import { blockIdsIn } from './checklist_index.js'
 import type { NoteSnapshot } from './read_note.js'
 import { StateSync, type SyncIo } from './state_sync.js'
-import { applyStateEdits, type StateEdit } from './state_writer.js'
 import { EMPTY_BASE, type SyncBase } from './sync_base.js'
 
 /** An in-memory vault. Its index is always current. */
@@ -19,6 +18,16 @@ export class FakeIo implements SyncIo {
 
   set(path: string, text: string, mtime = 1, lineTimes?: ReadonlyMap<number, number>): void {
     this.notes.set(path, { path, text, mtime, ...(lineTimes && { lineTimes }) })
+  }
+
+  /** Set a note that is open in an editor, with the time of the last edit. */
+  setOpen(
+    path: string,
+    text: string,
+    editedAt: number,
+    lineTimes: ReadonlyMap<number, number> = new Map(),
+  ): void {
+    this.notes.set(path, { path, text, mtime: 1, lineTimes, editedAt })
   }
 
   remove(path: string): void {
@@ -51,15 +60,15 @@ export class FakeIo implements SyncIo {
     return this.notes.get(path)
   }
 
-  async write(path: string, edit: (text: string) => readonly StateEdit[]): Promise<void> {
+  async write(path: string, edit: (text: string) => string): Promise<void> {
     await Promise.resolve()
     if (this.failingWrites.has(path)) {
       throw new Error('write failed')
     }
     this.beforeWrite(path)
-    const text = this.text(path) ?? ''
+    const text = edit(this.text(path) ?? '')
     this.writes.push(path)
-    this.set(path, applyStateEdits(text, edit(text)), 100)
+    this.set(path, text, 100)
   }
 
   notice(message: string): void {

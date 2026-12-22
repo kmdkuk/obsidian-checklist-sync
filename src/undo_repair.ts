@@ -26,7 +26,9 @@ const STATE_BRACKETS = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)(.*?)\](?=[ \t]|$)
 
 /** The lines with the given 0-based numbers that end with an item ID. */
 export function syncedLinesAt(doc: Text, lines: readonly number[]): readonly SyncedLine[] {
-  return lines.flatMap((line) => {
+  // Lines of an earlier write can be gone after a later one.
+  const existing = lines.filter((line) => line < doc.lines)
+  return existing.flatMap((line) => {
     const { from, text } = doc.line(line + 1)
     const id = itemIdOf(text)
     return id === undefined ? [] : [{ pos: from, id }]
