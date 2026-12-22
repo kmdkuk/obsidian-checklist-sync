@@ -21,6 +21,11 @@ function withExample(state: string): string {
   return `${list(state)}\n\`\`\`\n${mirror(' ')}\`\`\`\n`
 }
 
+/** A mirror, and links to the item. */
+function withLink(state: string): string {
+  return `See [[a#^ci-a]] ![[a#^ci-a]]\n\n${mirror(state)}`
+}
+
 /** `b.md` is broken, and `a.md` was changed to `x` since. */
 async function withBrokenCopy(): Promise<{ io: FakeIo; sync: StateSync }> {
   const { io, sync } = await synced({ 'a.md': list(' '), 'b.md': list(' '), 'c.md': mirror(' ') })
@@ -132,9 +137,8 @@ describe('StateSync with a copy that fell behind', () => {
     const { io, sync } = await withBrokenCopy()
     io.remove('b.md')
     io.set('d.md', list(' '), 200)
-    const moved = sync.noteMoved('b.md', 'd.md')
+    sync.noteMoved('b.md', 'd.md')
     await sync.noteChanged('d.md')
-    await moved
 
     expect([io.text('a.md'), io.text('d.md')]).toEqual([list('x'), list('x')])
     expect(sync.base.behind.size).toBe(0)
@@ -144,7 +148,7 @@ describe('StateSync with a copy that fell behind', () => {
     const { io, sync } = await withBrokenCopy()
     io.remove('b.md')
 
-    await sync.noteMoved('b.md')
+    sync.noteMoved('b.md')
 
     expect(sync.base.behind.size).toBe(0)
     expect(io.saved.at(-1)).toBe(sync.base)
@@ -194,5 +198,61 @@ describe('StateSync with a copy that fell behind', () => {
     await change(io, sync, 'b.md', withExample(' '))
 
     expect(io.text('a.md')).toBe(list(' '))
+  })
+
+  it('does not take a link to an item for a copy that fell behind', async () => {
+    const { io, sync } = await synced({ 'a.md': list(' '), 'b.md': withLink(' ') })
+    await change(io, sync, 'a.md', list('x'))
+    expect(sync.base.behind.size).toBe(0)
+
+    await change(io, sync, 'b.md', mirror(' '))
+
+    expect(io.text('a.md')).toBe(list(' '))
+  })
+
+  it('remembers a copy with text after its ID', async () => {
+    const { io, sync } = await synced({ 'a.md': list(' '), 'b.md': mirror(' ') })
+    await change(io, sync, 'b.md', '- [ ] Passport ^ci-a more\n')
+    await change(io, sync, 'a.md', list('x'))
+
+    await change(io, sync, 'b.md', mirror(' '))
+
+    expect([io.text('a.md'), io.text('b.md')]).toEqual([list('x'), mirror('x')])
+  })
+
+  it('stores a failed write under the new path if the note was renamed during the sync', async () => {
+    const { io, sync } = await synced({ 'a.md': list(' '), 'b.md': list(' ') })
+    io.failingWrites.add('b.md')
+    await change(io, sync, 'a.md', list('x'))
+    io.failingWrites.clear()
+    io.set('b.md', list('/'), 201)
+    io.beforeWrite = (path) => {
+      if (path === 'b.md') {
+        io.remove('b.md')
+        io.set('d.md', list('/'), 201)
+        sync.noteMoved('b.md', 'd.md')
+        throw new Error('Note not found')
+      }
+    }
+    io.set('a.md', list('-'), 202)
+    await sync.noteChanged('a.md')
+
+    await sync.noteChanged('d.md')
+
+    expect([io.text('a.md'), io.text('d.md')]).toEqual([list('-'), list('-')])
+    expect(Array.from(sync.base.behind.keys())).toEqual([])
+  })
+
+  it('stores nothing for a note that was deleted during the sync', async () => {
+    const { io, sync } = await synced({ 'a.md': list(' '), 'b.md': list(' ') })
+    io.beforeWrite = () => {
+      io.remove('b.md')
+      sync.noteMoved('b.md')
+      throw new Error('Note not found')
+    }
+
+    await change(io, sync, 'a.md', list('x'))
+
+    expect(sync.base.behind.size).toBe(0)
   })
 })

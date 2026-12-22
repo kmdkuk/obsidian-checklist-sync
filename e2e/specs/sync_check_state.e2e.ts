@@ -72,21 +72,27 @@ type PaneAction =
   | { readonly kind: 'read' | 'undo' | 'redo' }
   | { readonly kind: 'set-cursor'; readonly line: number; readonly ch: number }
   | { readonly kind: 'set-state'; readonly line: number; readonly state: string }
+  | { readonly kind: 'append'; readonly line: number; readonly text: string }
 
-/** Do something in the open editor of a note, focused or not, and return what it shows. */
+/**
+ * Do something in the open editor of a note, focused or not, and return what it shows. The note must
+ * be open in exactly one pane, see `openSideBySide`.
+ */
 async function inPane(
   path: string,
   action: PaneAction,
 ): Promise<{ text: string; cursor: { line: number; ch: number } }> {
   return browser.executeObsidian(
     ({ app, obsidian }, notePath, todo) => {
-      const editor = app.workspace
+      const views = app.workspace
         .getLeavesOfType('markdown')
-        .map(({ view }) => (view instanceof obsidian.MarkdownView ? view : undefined))
-        .find((view) => view?.file?.path === notePath)?.editor
-      if (!editor) {
-        throw new Error(`${notePath} is not open`)
+        .flatMap(({ view }) => (view instanceof obsidian.MarkdownView ? [view] : []))
+        .filter((view) => view.file?.path === notePath)
+      const [view] = views
+      if (!view || views.length > 1) {
+        throw new Error(`${notePath} is open in ${views.length} panes, expected 1`)
       }
+      const { editor } = view
       if (todo.kind === 'undo') {
         editor.undo()
       } else if (todo.kind === 'redo') {
@@ -96,6 +102,8 @@ async function inPane(
       } else if (todo.kind === 'set-state') {
         const { line, state } = todo
         editor.replaceRange(state, { line, ch: 3 }, { line, ch: 4 })
+      } else if (todo.kind === 'append') {
+        editor.replaceRange(todo.text, { line: todo.line, ch: editor.getLine(todo.line).length })
       }
       const { line, ch } = editor.getCursor()
       return { text: editor.getValue(), cursor: { line, ch } }
@@ -112,8 +120,11 @@ async function waitForPaneText(path: string, text: string): Promise<void> {
   })
 }
 
-/** Open a note in the current pane and another one in a new pane next to it. */
+/** Close every note, then open two next to each other, so that each is open in one pane. */
 async function openSideBySide(left: string, right: string): Promise<void> {
+  await browser.executeObsidian(({ app }) => {
+    app.workspace.detachLeavesOfType('markdown')
+  })
   await obsidianPage.openFile(left)
   await browser.executeObsidian(async ({ app, obsidian }, path) => {
     const file = app.vault.getAbstractFileByPath(path)
@@ -168,28 +179,51 @@ describe('sync check states', () => {
     await waitForTentState(MIRROR, ' ')
     await setMode('source')
   })
+})
+
+describe('sync check states of two open editors', () => {
+  before(async () => {
+    await obsidianPage.enablePlugin(PLUGIN_ID)
+  })
 
   it('keeps the cursor and the undo history of another open editor', async () => {
     await openSideBySide(COPY_A, COPY_B)
+    // Two changes by the user in B: one that sync never touches, and one that it writes over.
+    await inPane(COPY_B, { kind: 'append', line: 0, text: ' edited' })
+    await inPane(COPY_B, { kind: 'set-state', line: TENT_LINE, state: '-' })
+    await waitForPaneText(COPY_A, '- [-] Tent')
     const cursor = { line: 3, ch: 8 }
     await inPane(COPY_B, { kind: 'set-cursor', ...cursor })
     await inPane(COPY_A, { kind: 'set-state', line: TENT_LINE, state: 'x' })
-
     await waitForPaneText(COPY_B, '- [x] Tent')
-    expect((await inPane(COPY_B, { kind: 'read' })).cursor).toEqual(cursor)
+    const synced = await inPane(COPY_B, { kind: 'read' })
+    expect(synced.cursor).toEqual(cursor)
+    expect(synced.text).toContain('# Copy B edited')
 
-    // B still has a change by the user in its history, from a test above.
-    const inSync = (await inPane(COPY_B, { kind: 'read' })).text
+    // The first undo reverts the check state in B, which must not bring back the old state.
     await inPane(COPY_B, { kind: 'undo' })
-    expect((await inPane(COPY_B, { kind: 'read' })).text).toBe(inSync)
+    expect((await inPane(COPY_B, { kind: 'read' })).text).toBe(synced.text)
+    // The second one reverts the title, so the first one did use up the step of the check state.
+    await inPane(COPY_B, { kind: 'undo' })
+    const withoutTitle = synced.text.replace('# Copy B edited', '# Copy B')
+    expect((await inPane(COPY_B, { kind: 'read' })).text).toBe(withoutTitle)
+
     await inPane(COPY_B, { kind: 'redo' })
-    expect((await inPane(COPY_B, { kind: 'read' })).text).toBe(inSync)
+    await inPane(COPY_B, { kind: 'redo' })
+    expect((await inPane(COPY_B, { kind: 'read' })).text).toBe(synced.text)
   })
 
   it('syncs the undo of a change by the user', async () => {
+    await openSideBySide(COPY_A, COPY_B)
+    const { text } = await inPane(COPY_B, { kind: 'read' })
+    await inPane(COPY_A, { kind: 'set-state', line: TENT_LINE, state: '?' })
+    await waitForPaneText(COPY_B, '- [?] Tent')
+
     await inPane(COPY_A, { kind: 'undo' })
 
-    await waitForPaneText(COPY_A, '- [ ] Tent')
-    await waitForPaneText(COPY_B, '- [ ] Tent')
+    await browser.waitUntil(async () => (await inPane(COPY_B, { kind: 'read' })).text === text, {
+      timeout: SYNC_TIMEOUT,
+      timeoutMsg: 'The undo in A did not reach B',
+    })
   })
 })

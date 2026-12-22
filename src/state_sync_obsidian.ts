@@ -8,8 +8,9 @@ import {
   TFile,
   type Vault,
 } from 'obsidian'
-import type { ChecklistIndex } from './checklist_index.js'
-import { type EditorNote, OpenEditors } from './open_editors.js'
+import { type ChecklistIndex, compareCodePoints } from './checklist_index.js'
+import type { EditorNote } from './editor_entry.js'
+import { OpenEditors } from './open_editors.js'
 import type { NoteSnapshot } from './read_note.js'
 import { StateSync, type SyncIo } from './state_sync.js'
 import { applyStateEdits } from './state_writer.js'
@@ -50,7 +51,7 @@ export function registerStateSync(
   const noteMoved = (path: string, newPath?: string): void => {
     delays.cancel(path)
     editors.noteMoved(path, newPath)
-    void sync.noteMoved(path, newPath)
+    sync.noteMoved(path, newPath)
   }
   const changed = (file: TAbstractFile): void => {
     if (isNote(file)) {
@@ -68,7 +69,8 @@ export function registerStateSync(
     plugin.registerEvent(vault.on('delete', (file) => noteMoved(file.path)))
     plugin.registerEvent(
       vault.on('rename', (file, oldPath) => {
-        noteMoved(oldPath, file.path)
+        // A note renamed to another extension is no longer a note.
+        noteMoved(oldPath, isNote(file) ? file.path : undefined)
         if (isNote(file)) {
           // A sync that was waiting under the old path must not be lost.
           schedule(file.path)
@@ -116,7 +118,10 @@ function obsidianIo(
 ): SyncIo {
   return {
     usedIds: () => index.usedIds(),
-    pathsWith: (ids) => Array.from(new Set([...index.pathsWith(ids), ...editors.pathsWith(ids)])),
+    pathsWith: (ids) =>
+      Array.from(new Set([...index.pathsWith(ids), ...editors.pathsWith(ids)])).sort(
+        compareCodePoints,
+      ),
     read: async (path) => {
       const file = fileAt(vault, path)
       return file && (editorSnapshot(file, editors) ?? fileSnapshot(vault, file))

@@ -1,6 +1,6 @@
 import { EditorState, Transaction } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { syncAnnotation, syncTransaction } from './sync_transaction.js'
+import { SYNC_ANNOTATION, syncTransaction } from './sync_transaction.js'
 
 const NOTE = '# Trip\n- [ ] Passport ^ci-a\n- [ ] Charger ^ci-b'
 const EDITS = [
@@ -23,7 +23,7 @@ describe('syncTransaction', () => {
     const transaction = syncTransaction(stateWithCursor(0), EDITS)
 
     expect(transaction.annotation(Transaction.addToHistory)).toBe(false)
-    expect(transaction.annotation(syncAnnotation)).toBe(true)
+    expect(transaction.annotation(SYNC_ANNOTATION)).toEqual([1, 2])
   })
 
   it('keeps the cursor at the same text', () => {

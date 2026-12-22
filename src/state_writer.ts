@@ -29,25 +29,51 @@ export function itemLines({ checklists, mirrors }: ParseResult): readonly ItemLi
     .sort((a, b) => a.line - b.line)
 }
 
+/** The states of each item's healthy occurrences, in document order. */
+export function statesById(
+  occurrences: ReadonlyArray<{ readonly id: string; readonly state: string }>,
+): ReadonlyMap<string, readonly string[]> {
+  const states = new Map<string, string[]>()
+  for (const { id, state } of occurrences) {
+    const known = states.get(id)
+    if (known) {
+      known.push(state)
+    } else {
+      states.set(id, [state])
+    }
+  }
+  return states
+}
+
 /**
  * Edits, in line order, that set every healthy occurrence of the given item IDs to the given
- * state. Copies and mirrors with diagnostics are left alone, and so are occurrences for which
- * `mayReplace` returns false for their current state.
+ * state. Copies and mirrors with diagnostics are left alone.
+ *
+ * `readStates` holds the states (see `statesById`) of an earlier text of the note. An occurrence
+ * that has another state than at that time is a newer edit and is left alone. So are all occurrences
+ * of an item that had more or fewer of them, because then it is not known which one is which.
  */
 export function stateEdits(
   markdown: string,
   states: ReadonlyMap<string, string>,
-  mayReplace: (itemId: string, state: string) => boolean = () => true,
+  readStates?: ReadonlyMap<string, readonly string[]>,
 ): readonly StateEdit[] {
   const classified = classifyLines(splitNote(markdown).lines)
-  return itemLines(parseNote(markdown)).flatMap(({ id, line, content }): StateEdit[] => {
+  const items = itemLines(parseNote(markdown))
+  const currentStates = statesById(items.map(({ id, content }) => ({ id, state: content.state })))
+  const expected = readStates ?? currentStates
+  const seen = new Map<string, number>()
+  return items.flatMap(({ id, line, content }): StateEdit[] => {
+    const nth = seen.get(id) ?? 0
+    seen.set(id, nth + 1)
     const state = states.get(id)
     const task = classified[line]
     if (
       state === undefined ||
       state === content.state ||
       task?.kind !== 'task' ||
-      !mayReplace(id, content.state)
+      expected.get(id)?.length !== currentStates.get(id)?.length ||
+      expected.get(id)?.[nth] !== content.state
     ) {
       return []
     }

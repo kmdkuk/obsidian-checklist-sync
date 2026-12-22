@@ -24,6 +24,14 @@ describe('skippedItems', () => {
     expect(brokenIn('- A ^ci-a')).toEqual(['ci-a'])
   })
 
+  it('finds an ID with more text after it', () => {
+    expect(brokenIn('- [ ] A ^ci-a more')).toEqual(['ci-a'])
+  })
+
+  it('does not count links to an item', () => {
+    expect(brokenIn('See [[Note#^ci-a]], ![[Note#^ci-a]] and [x](Note.md#^ci-a)')).toEqual([])
+  })
+
   it('finds a broken line next to a healthy one', () => {
     expect(brokenIn('- [ ] A ^ci-a\n\n- [xx] A ^ci-a')).toEqual(['ci-a'])
   })

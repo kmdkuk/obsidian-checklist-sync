@@ -1,4 +1,4 @@
-import type { ChangeSet, Text } from '@codemirror/state'
+import type { Text } from '@codemirror/state'
 import { isItemId } from './block_id.js'
 import { ITEM_ID_AT_END } from './checklist_parser.js'
 import { classifyLines } from './note_lines.js'
@@ -9,34 +9,36 @@ import type { StateEdit } from './state_writer.js'
 // write: the character the step would delete is gone, but the one it inserts still goes in. The
 // brackets then hold two characters (`[- ]`), and the line is no longer a task.
 
-/** The state a task line had just before an undo or redo. */
-export interface StateBeforeUndo {
+/** A line whose state sync wrote. */
+export interface SyncedLine {
   /** Start of the line in the current document. */
   readonly pos: number
   /** `ci-...` */
   readonly id: string
+}
+
+/** The state a line had just before an undo or redo. */
+export interface StateBeforeUndo extends SyncedLine {
   readonly state: string
 }
 
 const STATE_BRACKETS = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)(.*?)\](?=[ \t]|$)/su
 
-/** Move line starts with a document change. `doc` is the document after the change. */
-export function mapLineStarts(
-  starts: readonly number[],
-  changes: ChangeSet,
-  doc: Text,
-): readonly number[] {
-  // Side 1: text inserted at the start of a line pushes the line down.
-  return Array.from(new Set(starts.map((pos) => doc.lineAt(changes.mapPos(pos, 1)).from)))
+/** The lines with the given 0-based numbers that end with an item ID. */
+export function syncedLinesAt(doc: Text, lines: readonly number[]): readonly SyncedLine[] {
+  return lines.flatMap((line) => {
+    const { from, text } = doc.line(line + 1)
+    const id = itemIdOf(text)
+    return id === undefined ? [] : [{ pos: from, id }]
+  })
 }
 
-/** The states of those of the given lines that are tasks with an item ID. */
-export function statesAt(doc: Text, lineStarts: readonly number[]): readonly StateBeforeUndo[] {
-  return lineStarts.flatMap((pos) => {
+/** The states of those of the given lines that are still tasks with the same item ID. */
+export function statesAt(doc: Text, lines: readonly SyncedLine[]): readonly StateBeforeUndo[] {
+  return lines.flatMap(({ pos, id }) => {
     const { text } = doc.lineAt(pos)
     const [task] = classifyLines([text])
-    const id = itemIdOf(text)
-    return task?.kind === 'task' && id !== undefined ? [{ pos, id, state: task.state }] : []
+    return task?.kind === 'task' && itemIdOf(text) === id ? [{ pos, id, state: task.state }] : []
   })
 }
 

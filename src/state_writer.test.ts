@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyStateEdits, stateEdits } from './state_writer.js'
+import { applyStateEdits, stateEdits, statesById } from './state_writer.js'
 
 function setStates(markdown: string, states: Readonly<Record<string, string>>): string {
   return applyStateEdits(markdown, stateEdits(markdown, new Map(Object.entries(states))))
@@ -57,16 +57,28 @@ describe('stateEdits and applyStateEdits', () => {
     expect(applyStateEdits(note, [])).toBe(note)
   })
 
-  it('leave occurrences that may not be replaced, and return edits in line order', () => {
-    const note = '- [/] A ^ci-a\n- [ ] B ^ci-b\n- [ ] A ^ci-a'
+  it('leave occurrences with another state than before, and return edits in line order', () => {
+    const note = '- [ ] A ^ci-a\n- [ ] B ^ci-b\n- [ ] A ^ci-a'
     const states = new Map([
-      ['ci-a', 'x'],
-      ['ci-b', 'x'],
+      ['ci-a', '-'],
+      ['ci-b', '-'],
+    ])
+    const readStates = new Map([
+      ['ci-a', [' ', 'x']],
+      ['ci-b', [' ']],
     ])
 
-    expect(stateEdits(note, states, (_id, state) => state === ' ')).toEqual([
-      { line: 1, from: 3, to: 4, state: 'x' },
-      { line: 2, from: 3, to: 4, state: 'x' },
+    expect(stateEdits(note, states, readStates)).toEqual([
+      { line: 0, from: 3, to: 4, state: '-' },
+      { line: 1, from: 3, to: 4, state: '-' },
     ])
+  })
+
+  it('leave an item that had another number of occurrences before', () => {
+    const readStates = statesById([{ id: 'ci-a', state: ' ' }])
+
+    expect(
+      stateEdits('- [ ] A ^ci-a\n- [ ] A ^ci-a', new Map([['ci-a', 'x']]), readStates),
+    ).toEqual([])
   })
 })

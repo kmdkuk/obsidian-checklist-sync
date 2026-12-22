@@ -140,6 +140,34 @@ describe('StateSync.noteChanged', () => {
     expect(io.text('b.md')).toBe(list('-', 'x'))
   })
 
+  it('compares each copy of an item with its own state when it was read', async () => {
+    const { io, sync } = await synced({ 'a.md': mirror(' ') + mirror(' '), 'b.md': mirror(' ') })
+    io.set('a.md', mirror(' ') + mirror('x'), 2)
+    io.beforeWrite = (path) => {
+      if (path === 'a.md') {
+        io.set('a.md', mirror(' ') + mirror(' '), 3)
+      }
+    }
+    await sync.noteChanged('a.md')
+    expect(io.text('a.md')).toBe(mirror('x') + mirror(' '))
+    io.beforeWrite = () => undefined
+
+    await sync.noteChanged('a.md')
+
+    expect(io.text('a.md')).toBe(mirror(' ') + mirror(' '))
+    expect(io.text('b.md')).toBe(mirror(' '))
+  })
+
+  it('replaces nothing if the note got another copy of the item since it was read', async () => {
+    const { io, sync } = await synced({ 'a.md': mirror(' '), 'b.md': mirror(' ') })
+    io.beforeWrite = () => io.set('b.md', mirror('-') + mirror(' '), 3)
+    io.set('a.md', mirror('x'), 2)
+
+    await sync.noteChanged('a.md')
+
+    expect(io.text('b.md')).toBe(mirror('-') + mirror(' '))
+  })
+
   it('stores new items and checklists in the base', async () => {
     const { io, sync } = await synced({})
     io.set('a.md', list('x'))
@@ -196,7 +224,7 @@ describe('StateSync diagnostics', () => {
 
   it('shows the notice again after the note was forgotten', async () => {
     const { io, sync } = await synced({ 'b.md': BROKEN })
-    await sync.noteMoved('b.md')
+    sync.noteMoved('b.md')
     await sync.noteChanged('b.md')
 
     expect(io.notices).toHaveLength(2)

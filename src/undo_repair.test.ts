@@ -1,7 +1,8 @@
 import { type ChangeSet, type ChangeSpec, EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import { applyStateEdits } from './state_writer.js'
-import { mapLineStarts, repairEdits, statesAt } from './undo_repair.js'
+import { withMovedLines } from './line_positions.js'
+import { repairEdits, statesAt, syncedLinesAt } from './undo_repair.js'
 
 /** Change the state on the first line, `length` UTF-16 units long. */
 function setState(state: string, length = 1): ChangeSpec {
@@ -16,13 +17,11 @@ interface Undone {
   readonly state: EditorState
 }
 
-/** Apply an undo or redo step and repair the lines that sync wrote. */
+/** Apply an undo or redo step and repair the lines, by number, that sync wrote. */
 function applyStep(state: EditorState, step: ChangeSet, syncedLines: readonly number[]): Undone {
   const tr = state.update({ changes: step })
-  const before = statesAt(state.doc, syncedLines).map((line) => ({
-    ...line,
-    pos: mapLineStarts([line.pos], tr.changes, tr.newDoc)[0] ?? 0,
-  }))
+  const synced = syncedLinesAt(state.doc, syncedLines)
+  const before = withMovedLines(statesAt(state.doc, synced), tr)
   const edits = repairEdits(tr.newDoc, before)
   const repair = tr.state.update({
     changes: edits.map(({ line, from, to, state: insert }) => {

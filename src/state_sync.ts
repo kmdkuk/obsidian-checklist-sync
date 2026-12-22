@@ -13,7 +13,7 @@ import {
 } from './checklist_parser.js'
 import { type NoteSnapshot, occurrencesById, type ReadNote, toReadNote } from './read_note.js'
 import { mergeState } from './state_merge.js'
-import { itemLines, type StateEdit, stateEdits } from './state_writer.js'
+import { itemLines, type StateEdit, stateEdits, statesById } from './state_writer.js'
 import { prunedBase, type SyncBase, withChecklists, withItems } from './sync_base.js'
 
 /** What the engine needs from the outside. The plugin adapts Obsidian; tests use a fake. */
@@ -37,6 +37,12 @@ interface ReadResult {
   readonly notes: readonly ReadNote[]
   /** Notes that exist but could not be read. */
   readonly failedPaths: readonly string[]
+}
+
+/** A rename, or a delete if there is no new path. */
+interface NoteMove {
+  readonly path: string
+  readonly newPath: string | undefined
 }
 
 /** What a merge decided. */
@@ -73,6 +79,9 @@ export class StateSync {
   private readonly queued = new Map<string, Promise<void>>()
   /** The diagnostics last shown for a note, so that the same ones are not shown again. */
   private readonly reported = new Map<string, string>()
+
+  /** Renamed and deleted notes since the running sync started, in order. */
+  private moves: NoteMove[] = []
 
   private readonly io: SyncIo
 
@@ -114,19 +123,25 @@ export class StateSync {
   }
 
   /** The note was deleted, or renamed if there is a new path. */
-  async noteMoved(path: string, newPath?: string): Promise<void> {
+  noteMoved(path: string, newPath?: string): void {
     this.reported.delete(path)
-    const move = (): void => this.updateBase(withMovedNote(this.currentBase, path, newPath))
-    // Now for the syncs that are waiting, and again for what a running one stores under the old
-    // path.
-    move()
-    return this.enqueue(move)
+    this.moves.push({ path, newPath })
+    this.updateBase(withMovedNote(this.currentBase, path, newPath))
   }
 
-  private async enqueue(job: () => Promise<void> | void): Promise<void> {
+  /** The path a note has now that had `path` when the running sync read it. */
+  private currentPath(path: string): string | undefined {
+    return this.moves.reduce<string | undefined>(
+      (current, move) => (current === move.path ? move.newPath : current),
+      path,
+    )
+  }
+
+  private async enqueue(job: () => Promise<void>): Promise<void> {
     const previous = this.tail
     const run = async (): Promise<void> => {
       await previous
+      this.moves = []
       try {
         await job()
       } catch (error) {
@@ -191,8 +206,14 @@ export class StateSync {
     const base = withItems(this.currentBase, decision.baseItems)
     this.updateBase(
       withBehind(base, [
-        ...written.map((result) => behindUpdate(result, decision, base)),
-        ...failedPaths.map((path) => this.unreadUpdate(path, decision)),
+        ...written.flatMap((result) => {
+          const path = this.currentPath(result.note.path)
+          return path === undefined ? [] : [behindUpdate(path, result, decision, base)]
+        }),
+        ...failedPaths.flatMap((oldPath) => {
+          const path = this.currentPath(oldPath)
+          return path === undefined ? [] : [this.unreadUpdate(path, decision)]
+        }),
       ]),
     )
     for (const message of decision.notices) {
@@ -237,16 +258,15 @@ export class StateSync {
     if (outdated.length === 0) {
       return { note, skipped: note.skipped, failedStates: new Map() }
     }
-    // A state that was not there when the note was read is a newer edit by the user. It stays, and
-    // its own change event syncs it.
-    const wasRead = (itemId: string, current: string): boolean =>
-      occurrences.some(({ id, state }) => id === itemId && state === current)
+    // A state that changed since the note was read is a newer edit by the user. It stays, and its
+    // own change event syncs it.
+    const readStates = statesById(occurrences)
     let { skipped } = note
     try {
       await this.io.write(path, (text) => {
         // The user can break a line after the note was read.
         skipped = skippedItems(text, itemLines(parseNote(text)))
-        return stateEdits(text, states, wasRead)
+        return stateEdits(text, states, readStates)
       })
     } catch (error) {
       console.error(`Failed to write check states to ${path}`, error)
@@ -307,6 +327,7 @@ export class StateSync {
 
 /** Which items of a note lag behind the new base after a sync, and which are in step again. */
 function behindUpdate(
+  path: string,
   { note, skipped, failedStates }: WrittenNote,
   { states, oldStates }: Decision,
   base: SyncBase,
@@ -318,9 +339,9 @@ function behindUpdate(
     note.occurrences.every(
       ({ id, state }) => id !== itemId || state === base.items.get(itemId)?.state,
     )
-  const entries = Array.from(base.behind.get(note.path)?.keys() ?? [])
+  const entries = Array.from(base.behind.get(path)?.keys() ?? [])
   return {
-    path: note.path,
+    path,
     added: new Map(Array.from(oldStates).filter(([id]) => isSkipped(id))),
     // The entry of a skipped line is about that line, so it stays.
     replaced: new Map(Array.from(failedStates).filter(([id]) => !isSkipped(id))),

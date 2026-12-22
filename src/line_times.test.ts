@@ -1,6 +1,7 @@
 import { type ChangeSpec, EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { type LineTime, mapLineTimes, timesByLine, withEditedLines } from './line_times.js'
+import { withMovedLines } from './line_positions.js'
+import { type LineTime, timesByLine, withEditedLines } from './line_times.js'
 
 const NOTE = 'one\ntwo\nthree'
 
@@ -11,8 +12,7 @@ function edit(
   time: number,
 ): { state: EditorState; times: readonly LineTime[] } {
   const tr = state.update({ changes })
-  const mapped = mapLineTimes(times, tr.changes, tr.newDoc)
-  return { state: tr.state, times: withEditedLines(mapped, tr.changes, tr.newDoc, time) }
+  return { state: tr.state, times: withEditedLines(withMovedLines(times, tr), tr, time) }
 }
 
 describe('line times', () => {
@@ -46,15 +46,38 @@ describe('line times', () => {
 
   it('take the newest time when lines are joined', () => {
     const tr = start.update({ changes: { from: 3, to: 4 } })
-    const times = mapLineTimes(
+    const times = withMovedLines(
       [
         { pos: 0, time: 5 },
         { pos: 4, time: 1 },
       ],
-      tr.changes,
-      tr.newDoc,
+      tr,
     )
 
     expect(timesByLine(times, tr.newDoc)).toEqual(new Map([[0, 5]]))
+  })
+
+  it('drop with a deleted line instead of moving to the next one', () => {
+    const first = edit(start, [], { from: 5, insert: 'x' }, 1)
+    const second = edit(first.state, first.times, { from: 4, to: 9 }, 2)
+
+    expect(second.state.doc.toString()).toBe('one\nthree')
+    expect(timesByLine(second.times, second.state.doc)).toEqual(new Map())
+  })
+
+  it('drop with a deleted last line instead of moving to the line above', () => {
+    const first = edit(start, [], { from: 9, insert: 'x' }, 1)
+    const second = edit(first.state, first.times, { from: 7, to: 14 }, 2)
+
+    expect(second.state.doc.toString()).toBe('one\ntwo')
+    expect(timesByLine(second.times, second.state.doc)).toEqual(new Map())
+  })
+
+  it('record a line whose whole text is replaced or deleted', () => {
+    const replaced = edit(start, [], { from: 4, to: 7, insert: 'new' }, 1)
+    const emptied = edit(start, [], { from: 4, to: 7 }, 1)
+
+    expect(timesByLine(replaced.times, replaced.state.doc)).toEqual(new Map([[1, 1]]))
+    expect(timesByLine(emptied.times, emptied.state.doc)).toEqual(new Map([[1, 1]]))
   })
 })

@@ -1,4 +1,3 @@
-import { blockIdsIn } from './checklist_index.js'
 import { classifyLines, splitNote } from './note_lines.js'
 import type { ItemLine } from './state_writer.js'
 import type { SyncBase } from './sync_base.js'
@@ -7,6 +6,10 @@ import type { SyncBase } from './sync_base.js'
 // the new base, that old state would look like a change by the user and roll back every other copy.
 // `SyncBase.behind` remembers a state of such a note that is not a change: the base state it was
 // last in step with or, after a failed write, the state that the merge has already considered.
+
+// A block ID stands at the start of a line or after a space. That leaves out links to an item, such
+// as `[[Note#^ci-abc]]`.
+const ITEM_BLOCK_ID = /(?:^|[ \t])\^(ci-[A-Za-z0-9-]+)/g
 
 /** What one sync found out about a note that lags behind, or no longer does. */
 export interface BehindUpdate {
@@ -32,8 +35,8 @@ export interface SkippedItems {
 }
 
 /**
- * Find the items sync has to skip. `healthy` holds the note's healthy lines. IDs are matched as the
- * index does, so `^ci-abc!` counts as `ci-abc`.
+ * Find the items sync has to skip. `healthy` holds the note's healthy lines. An ID also counts
+ * with other text after it, as in `^ci-abc!` or `^ci-abc more`: that copy is skipped too.
  */
 export function skippedItems(markdown: string, healthy: readonly ItemLine[]): SkippedItems {
   const { lines } = splitNote(markdown)
@@ -41,8 +44,8 @@ export function skippedItems(markdown: string, healthy: readonly ItemLine[]): Sk
   const broken = new Set<string>()
   const ignored = new Set<string>()
   for (const [line, { kind }] of classifyLines(lines).entries()) {
-    for (const id of blockIdsIn(lines[line] ?? '')) {
-      if (id.startsWith('ci-') && id !== idByLine.get(line)) {
+    for (const [, id] of (lines[line] ?? '').matchAll(ITEM_BLOCK_ID)) {
+      if (id !== undefined && id !== idByLine.get(line)) {
         const found = kind === 'ignored' ? ignored : broken
         found.add(id)
       }
@@ -82,7 +85,7 @@ export function withMovedNote(base: SyncBase, path: string, newPath?: string): S
   const behind = new Map(base.behind)
   behind.delete(path)
   if (newPath !== undefined) {
-    behind.set(newPath, new Map([...entries, ...(behind.get(newPath) ?? [])]))
+    behind.set(newPath, entries)
   }
   return { ...base, behind }
 }
