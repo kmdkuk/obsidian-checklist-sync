@@ -2,7 +2,7 @@ changelog:
   exclude:
     labels:
       - tagpr
-  # .github/workflows/label.yaml adds these labels from the PR title.
+  # Whoever opens the PR adds these labels (see AGENTS.md).
   categories:
     - title: Features
       labels:

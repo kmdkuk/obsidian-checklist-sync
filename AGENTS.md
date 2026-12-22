@@ -22,6 +22,8 @@ If a git hook (Lefthook) fails, do not bypass it with `--no-verify`; fix the cau
 ## Rules
 
 - Commits, PRs, issues, docs and code comments are in English.
+- When you open a PR, label it by the type in its title: `feat` gets `enhancement`, `fix` gets
+  `bug`. The release notes are grouped by these labels. Other types need neither.
 - Use pnpm only (not npm, npx or yarn). Tools outside package.json go in `aqua.yaml`. Keep
   `packageManager` in package.json at the same pnpm version as `aqua.yaml`.
 - Do not hide lint, type or test errors by disabling rules, skipping tests or removing

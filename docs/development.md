@@ -74,9 +74,8 @@ updates `CHANGELOG.md`.
   "Re-run all jobs" runs tagpr again too: it recovers the existing tag while the release is still a
   draft, but fails once the release is published.
 - Release notes are grouped by PR label (`.github/release.yml`): `enhancement` is Features, `bug` is
-  Bug Fixes and the rest is Other Changes. `.github/workflows/label.yaml` adds the label when the
-  PR title starts with `feat` or `fix`. It never removes one, so after changing the type in a title,
-  remove the old label by hand.
+  Bug Fixes and the rest is Other Changes. Add the label when you open the PR; before merging the
+  release PR, check that no `feat` or `fix` PR is missing one.
 - Required repository setting: Settings > Actions > General > "Allow GitHub Actions to create and
   approve pull requests".
 
