@@ -7,3 +7,7 @@ coverage
 
 # Built by pnpm build; released as an asset, not committed.
 main.js
+
+# Plugin settings and state are per vault. A copy at the root would also be installed into the
+# E2E test vault (obsidian-launcher copies data.json from the plugin path).
+/data.json
