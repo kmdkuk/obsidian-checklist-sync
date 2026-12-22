@@ -92,8 +92,10 @@ export class OpenEditors {
     const edits = edit(doc.toString())
     // Panes differ for the moment that Obsidian needs to copy an edit. The edits do not fit the
     // other text then, so that pane is left to Obsidian.
-    for (const view of views.filter(({ state }) => state.doc.eq(doc))) {
-      dispatchEdits(view, edits)
+    for (const view of views) {
+      if (view.state.doc.eq(doc)) {
+        dispatchEdits(view, edits)
+      }
     }
     return true
   }

@@ -138,7 +138,13 @@ async function openInSplit(notePath: string): Promise<void> {
 
 /** Close every note, then open two next to each other, each in a pane of its own. */
 async function openSideBySide(left: string, right: string): Promise<void> {
-  await browser.executeObsidian(({ app }) => {
+  await browser.executeObsidian(async ({ app, obsidian }) => {
+    // Closing does not wait for the save, so the note could be opened again with its old text.
+    await Promise.all(
+      app.workspace
+        .getLeavesOfType('markdown')
+        .map(async ({ view }) => (view instanceof obsidian.MarkdownView ? view.save() : undefined)),
+    )
     app.workspace.detachLeavesOfType('markdown')
   })
   await obsidianPage.openFile(left)
@@ -260,7 +266,6 @@ describe('sync check states of two open editors', () => {
         async () => (await inPane(COPY_A, { kind: 'read' }, 1 - pane)).text === expected,
         { timeoutMsg: 'The undo did not reach the other pane' },
       )
-      expect((await inPane(COPY_B, { kind: 'read' })).text).toContain(`- [${state}] Tent`)
     })
   }
 })

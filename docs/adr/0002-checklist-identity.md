@@ -205,8 +205,11 @@ result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and
   copies. Writes to open notes stay out of the undo history. A note open in several panes is written
   in each of them: Obsidian copies a change in one pane to the others as an ordinary change, which
   undo there would revert.
-- Known limit: a pane that is in Reading view during the write gets the new text from Obsidian when
-  it goes back to editing, as an ordinary change. Undo in that pane then reverts the sync.
+- Known limits: undo in a pane still reverts the sync if that pane got the write from Obsidian, as an
+  ordinary change. That happens when the pane was in Reading view during the write and then goes
+  back to editing. It also happens when the write falls in the moment (about 10 ms) in which
+  Obsidian has not yet copied an edit from one pane to the other: sync writes only to the panes
+  whose text equals that of the first one.
 
 ### Startup and bulk changes
 
