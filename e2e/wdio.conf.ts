@@ -1,5 +1,6 @@
 // End-to-end tests against a real Obsidian; see docs/development.md.
 // Relative paths are resolved from this file's directory.
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -15,6 +16,15 @@ const CACHE_DIR =
   ENV_CACHE_DIR !== undefined && ENV_CACHE_DIR !== ''
     ? ENV_CACHE_DIR
     : path.join(os.homedir(), '.obsidian-cache')
+
+// obsidian-launcher installs the plugin from the repository root and copies data.json if it
+// exists, which would change the plugin's settings and state in the test vault.
+const ROOT_DATA_JSON = path.resolve(import.meta.dirname, '..', 'data.json')
+if (fs.existsSync(ROOT_DATA_JSON)) {
+  throw new Error(
+    `${ROOT_DATA_JSON} would be copied into the E2E test vault. Move or delete it, then rerun.`,
+  )
+}
 
 export const config: WebdriverIO.Config = {
   runner: 'local',
