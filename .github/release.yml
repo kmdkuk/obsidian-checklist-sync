@@ -2,3 +2,14 @@ changelog:
   exclude:
     labels:
       - tagpr
+  # .github/workflows/label.yaml adds these labels from the PR title.
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+    - title: Bug Fixes
+      labels:
+        - bug
+    - title: Other Changes
+      labels:
+        - '*'

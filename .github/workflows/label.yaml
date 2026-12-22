@@ -1,0 +1,40 @@
+name: Label
+
+# Labels PRs from the Conventional Commits type in the title, to group the release notes
+# (.github/release.yml). pull_request_target gives PRs from forks a write token, so never check
+# out or run code from the PR here.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      # Only adds labels; it never removes them.
+      - name: Add the label for the PR title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix)(\([^()]+\))?!?:'
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            echo "No label for this title."
+            exit 0
+          fi
+          case "${BASH_REMATCH[1]}" in
+            feat) label=enhancement ;;
+            fix) label=bug ;;
+          esac
+          gh api "repos/$GH_REPO/issues/$PR_NUMBER/labels" -f "labels[]=$label"
