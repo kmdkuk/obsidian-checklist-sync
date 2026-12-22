@@ -136,26 +136,33 @@ describe('StateSync.noteChanged', () => {
     io.beforeWrite = (path) => io.set(path, list('-', ' '), 3)
 
     await sync.noteChanged('a.md')
+    expect(io.text('b.md')).toBe(list('-', ' '))
+    io.beforeWrite = () => undefined
 
+    // The edit has its own change event, and that sync catches up.
+    await sync.noteChanged('b.md')
+
+    expect(io.text('a.md')).toBe(list('-', 'x'))
     expect(io.text('b.md')).toBe(list('-', 'x'))
   })
 
-  it('compares each copy of an item with its own state when it was read', async () => {
+  it('does not write to a note that changed since it was read', async () => {
     const { io, sync } = await synced({ 'a.md': mirror(' ') + mirror(' '), 'b.md': mirror(' ') })
     io.set('a.md', mirror(' ') + mirror('x'), 2)
     io.beforeWrite = (path) => {
       if (path === 'a.md') {
-        io.set('a.md', mirror(' ') + mirror(' '), 3)
+        io.set('a.md', `${mirror(' ')}${mirror('x')}more`, 3)
       }
     }
     await sync.noteChanged('a.md')
-    expect(io.text('a.md')).toBe(mirror('x') + mirror(' '))
+    expect(io.text('a.md')).toBe(`${mirror(' ')}${mirror('x')}more`)
     io.beforeWrite = () => undefined
 
+    // The mirror that was not written is no change back to the old state.
     await sync.noteChanged('a.md')
 
-    expect(io.text('a.md')).toBe(mirror(' ') + mirror(' '))
-    expect(io.text('b.md')).toBe(mirror(' '))
+    expect(io.text('a.md')).toBe(`${mirror('x')}${mirror('x')}more`)
+    expect(io.text('b.md')).toBe(mirror('x'))
   })
 
   it('replaces nothing if the note got another copy of the item since it was read', async () => {
@@ -182,14 +189,14 @@ describe('StateSync.noteChanged', () => {
     expect(io.saved.at(-1)).toBe(sync.base)
   })
 
-  it('updates only the state of an item the base knows', async () => {
+  it('updates the state and the text of an item the base knows', async () => {
     const { io, sync } = await synced({ 'a.md': mirror(' ') })
     io.set('a.md', '- [x] New text ^ci-a\n', 2)
 
     await sync.noteChanged('a.md')
 
     expect(io.saved).toHaveLength(1)
-    expect(io.saved[0]?.items.get('ci-a')).toEqual({ state: 'x', text: 'Passport', lines: [] })
+    expect(io.saved[0]?.items.get('ci-a')).toEqual({ state: 'x', text: 'New text', lines: [] })
   })
 })
 

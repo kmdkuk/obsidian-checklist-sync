@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ItemContent } from './checklist_parser.js'
-import {
-  baseFromData,
-  baseToData,
-  EMPTY_BASE,
-  prunedBase,
-  type SyncBase,
-  withChecklists,
-  withItems,
-} from './sync_base.js'
+import { baseFromData, baseToData, EMPTY_BASE, prunedBase, type SyncBase } from './sync_base.js'
 
 const PASSPORT: ItemContent = {
   state: 'x',
@@ -27,7 +19,15 @@ const BASE: SyncBase = {
     ],
   ]),
   items: new Map([['ci-a', PASSPORT]]),
-  behind: new Map([['b.md', new Map([['ci-a', ' ']])]]),
+  behind: new Map([
+    [
+      'b.md',
+      {
+        items: new Map([['ci-a', { ...PASSPORT, state: ' ' }]]),
+        checklists: new Map([['ck-a', { preamble: [], items: [{ id: 'ci-b', depth: 0 }] }]]),
+      },
+    ],
+  ]),
 }
 
 describe('baseFromData', () => {
@@ -81,40 +81,27 @@ describe('baseFromData for notes that are behind', () => {
 
   it('drops invalid entries and keeps the others', () => {
     const behind = {
-      'a.md': { 'ci-a': ' ', 'ci-b': 'xx', 'ci-c': 1, other: 'x' },
-      'b.md': { 'ci-a': '' },
+      'a.md': {
+        items: { 'ci-a': PASSPORT, 'ci-b': { ...PASSPORT, state: 'xx' }, other: PASSPORT },
+        checklists: { 'ck-a': { preamble: [], items: [] }, 'ck-b': 1 },
+      },
+      'b.md': { items: { 'ci-a': 'x' } },
       'c.md': null,
+      // The format before the text was synced.
+      'd.md': { 'ci-a': ' ' },
     }
 
-    expect(baseFromData({ behind }).behind).toEqual(new Map([['a.md', new Map([['ci-a', ' ']])]]))
-  })
-})
-
-describe('withItems', () => {
-  it('adds and replaces items without changing the original', () => {
-    const changed = withItems(BASE, new Map([['ci-a', { ...PASSPORT, state: ' ' }]]))
-
-    expect(changed.items.get('ci-a')?.state).toBe(' ')
-    expect(BASE.items.get('ci-a')?.state).toBe('x')
-  })
-
-  it('returns the same base if there is nothing to add', () => {
-    expect(withItems(BASE, new Map())).toBe(BASE)
-  })
-})
-
-describe('withChecklists', () => {
-  it('stores IDs and depths and leaves out items without an ID', () => {
-    const items = [
-      { id: 'ci-a', depth: 0, ...PASSPORT },
-      { depth: 1, ...PASSPORT },
-    ]
-    const base = withChecklists(EMPTY_BASE, new Map([['ck-a', { preamble: [], items }]]))
-
-    expect(base.checklists.get('ck-a')).toStrictEqual({
-      preamble: [],
-      items: [{ id: 'ci-a', depth: 0 }],
-    })
+    expect(baseFromData({ behind }).behind).toEqual(
+      new Map([
+        [
+          'a.md',
+          {
+            items: new Map([['ci-a', PASSPORT]]),
+            checklists: new Map([['ck-a', { preamble: [], items: [] }]]),
+          },
+        ],
+      ]),
+    )
   })
 })
 
@@ -122,12 +109,18 @@ describe('prunedBase', () => {
   const PATHS = new Set(['b.md'])
 
   it('drops the entries that are not used', () => {
+    const [[path, note] = ['', undefined]] = BASE.behind
+
     expect(prunedBase(BASE, new Set(['ck-a']), PATHS)).toEqual({
       ...BASE,
       items: new Map(),
-      behind: new Map(),
+      behind: new Map([[path, { ...note, items: new Map() }]]),
     })
-    expect(prunedBase(BASE, new Set(['ci-a']), PATHS)).toEqual({ ...BASE, checklists: new Map() })
+    expect(prunedBase(BASE, new Set(['ci-a']), PATHS)).toEqual({
+      ...BASE,
+      checklists: new Map(),
+      behind: new Map([[path, { ...note, checklists: new Map() }]]),
+    })
   })
 
   it('drops notes that are not known', () => {

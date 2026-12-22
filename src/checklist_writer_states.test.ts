@@ -1,24 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { applyStateEdits, stateEdits, statesById } from './state_writer.js'
+import { itemLines } from './behind.js'
+import { parseNote } from './checklist_parser.js'
+import { applyDecision } from './checklist_writer.js'
 
+/** Write new states, and nothing else, to a note. */
 function setStates(markdown: string, states: Readonly<Record<string, string>>): string {
-  return applyStateEdits(markdown, stateEdits(markdown, new Map(Object.entries(states))))
+  const contents = new Map(
+    itemLines(parseNote(markdown)).flatMap(({ id, content }) => {
+      const state = states[id]
+      return state === undefined ? [] : [[id, { ...content, state }] as const]
+    }),
+  )
+  return applyDecision(markdown, { items: contents, checklists: new Map() })
 }
 
-/** Item `ci-a` as a list item, and as a mirror in every place one can be. */
+/** `ci-a` as an item, then as a mirror: repeated, in another checklist and outside of any. */
 function everyPlace(state: string): string {
   return [
-    `- [${state}] Own ^ci-a`,
-    `- [${state}] Repeated ^ci-a`,
+    `- [${state}] A ^ci-a`,
+    `- [${state}] A ^ci-a`,
     '- [ ] Other ^ci-b',
     '',
     '^ck-a',
     '',
-    `- [${state}] In another checklist ^ci-a`,
+    `- [${state}] A ^ci-a`,
     '',
     '^ck-b',
     '',
-    `- [${state}] Outside ^ci-a`,
+    `- [${state}] A ^ci-a`,
     '- [ ] No ID',
   ].join('\n')
 }
@@ -28,7 +37,7 @@ function oddFormatting(state: string): string {
   return `# T\r\n1)  [${state}]  One ^ci-a  \r\n\t* [${state}] Two ^ci-b\n\r\n^ck-a\r\n`
 }
 
-describe('stateEdits and applyStateEdits', () => {
+describe('a write of states', () => {
   it('set list items, and mirrors in and outside of lists', () => {
     expect(setStates(everyPlace(' '), { 'ci-a': 'x' })).toBe(everyPlace('x'))
   })
@@ -53,32 +62,6 @@ describe('stateEdits and applyStateEdits', () => {
   it('make no edit where the state already matches', () => {
     const note = '- [x] A ^ci-a'
 
-    expect(stateEdits(note, new Map([['ci-a', 'x']]))).toEqual([])
-    expect(applyStateEdits(note, [])).toBe(note)
-  })
-
-  it('leave occurrences with another state than before, and return edits in line order', () => {
-    const note = '- [ ] A ^ci-a\n- [ ] B ^ci-b\n- [ ] A ^ci-a'
-    const states = new Map([
-      ['ci-a', '-'],
-      ['ci-b', '-'],
-    ])
-    const readStates = new Map([
-      ['ci-a', [' ', 'x']],
-      ['ci-b', [' ']],
-    ])
-
-    expect(stateEdits(note, states, readStates)).toEqual([
-      { line: 0, from: 3, to: 4, state: '-' },
-      { line: 1, from: 3, to: 4, state: '-' },
-    ])
-  })
-
-  it('leave an item that had another number of occurrences before', () => {
-    const readStates = statesById([{ id: 'ci-a', state: ' ' }])
-
-    expect(
-      stateEdits('- [ ] A ^ci-a\n- [ ] A ^ci-a', new Map([['ci-a', 'x']]), readStates),
-    ).toEqual([])
+    expect(setStates(note, { 'ci-a': 'x' })).toBe(note)
   })
 })

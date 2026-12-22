@@ -9,15 +9,16 @@ import {
   nextEntry,
 } from './editor_entry.js'
 import { timesByLine } from './line_times.js'
-import type { StateEdit } from './state_writer.js'
-import { syncTransaction } from './sync_transaction.js'
-import { repairEdits } from './undo_repair.js'
+import { repairTransaction, syncTextTransaction } from './sync_transaction.js'
+import { repairChanges } from './undo_repair.js'
 
 /** The text of a note in an open editor, which can be newer than its file. */
 export interface EditorText {
   readonly text: string
   /** When the user edited a line, in ms by 0-based line. Only lines edited in this editor. */
   readonly lineTimes: ReadonlyMap<number, number>
+  /** When the user last edited the note in this editor, in ms. */
+  readonly editedAt: number | undefined
 }
 
 /** The part of an `EditorView` that is used here. Tests replace it, because a view needs a DOM. */
@@ -55,7 +56,7 @@ export class OpenEditors {
 
   /** An editor was created. */
   opened(view: EditorHandle): void {
-    this.entries.set(view, newEntry(this.noteOf(view.state)?.path))
+    this.entries.set(view, newEntry(this.noteOf(view.state)))
   }
 
   /** An editor was closed. */
@@ -70,34 +71,45 @@ export class OpenEditors {
       return undefined
     }
     const { doc } = view.state
-    const lineTimes = timesByLine(this.entries.get(view)?.lineTimes ?? [], doc)
-    return { text: doc.toString(), lineTimes }
+    const entry = this.entries.get(view)
+    const lineTimes = timesByLine(entry?.lineTimes ?? [], doc)
+    return { text: doc.toString(), lineTimes, editedAt: entry?.editedAt }
   }
 
   /**
-   * Apply edits to a note, in every pane that has it open for editing. Returns false, and does
-   * nothing, if no editor has it open.
+   * Replace the text of a note, in every pane that has it open for editing. Returns false, and does
+   * nothing, if no editor has it open. If `edit` throws for the text of any pane, no pane is
+   * written.
    *
    * With only one pane written, Obsidian copies the change to the others about 10 ms later as an
    * ordinary change, so undo there would revert the sync. It copies nothing to a pane that has the
    * text already.
    */
-  write(path: string, edit: (text: string) => readonly StateEdit[]): boolean {
+  write(path: string, edit: (text: string) => string): boolean {
     const views = this.viewsOf(path)
-    const [first] = views
-    if (!first) {
-      return false
-    }
-    const { doc } = first.state
-    const edits = edit(doc.toString())
-    // Panes differ for the moment that Obsidian needs to copy an edit. The edits do not fit the
-    // other text then, so that pane is left to Obsidian.
-    for (const view of views) {
+    // Panes differ for the moment that Obsidian needs to copy an edit.
+    const writes = views.map((view) => {
+      const { doc } = view.state
+      return { view, doc, text: edit(doc.toString()) }
+    })
+    for (const { view, doc, text } of writes) {
+      // The write to another pane may have changed this one.
       if (view.state.doc.eq(doc)) {
-        dispatchEdits(view, edits)
+        dispatchSync(view, syncTextTransaction(view.state, text))
       }
     }
-    return true
+    return views.length > 0
+  }
+
+  /** Every `ck-` and `ci-` ID in the open editors, saved or not. */
+  usedIds(): ReadonlySet<string> {
+    return new Set(
+      Array.from(this.entries.keys()).flatMap((view) =>
+        this.noteOf(view.state)?.isEditing === true
+          ? Array.from(blockIdsIn(view.state.doc.toString()))
+          : [],
+      ),
+    )
   }
 
   /** Notes in open editors whose text has any of these IDs, saved or not. */
@@ -115,7 +127,8 @@ export class OpenEditors {
   noteMoved(path: string, newPath?: string): void {
     for (const [view, entry] of this.entries) {
       if (entry.path === path) {
-        this.entries.set(view, newEntry(newPath))
+        const isDeleted = newPath === undefined
+        this.entries.set(view, isDeleted ? newEntry(undefined) : { ...entry, path: newPath })
       }
     }
   }
@@ -150,12 +163,13 @@ export class OpenEditors {
       return
     }
     this.entries.set(view, { ...entry, beforeUndo: [] })
-    dispatchEdits(view, repairEdits(view.state.doc, entry.beforeUndo))
+    const changes = repairChanges(view.state.doc, entry.beforeUndo)
+    dispatchSync(view, changes.empty ? undefined : repairTransaction(view.state, changes))
   }
 }
 
-function dispatchEdits(view: EditorHandle, edits: readonly StateEdit[]): void {
-  if (edits.length > 0) {
-    view.dispatch(syncTransaction(view.state, edits))
+function dispatchSync(view: EditorHandle, transaction: Transaction | undefined): void {
+  if (transaction) {
+    view.dispatch(transaction)
   }
 }

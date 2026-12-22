@@ -83,12 +83,19 @@ export interface Mirror extends ItemContent {
  * - `invalid-checklist-id`: a line holding only `^ck-...` that is not a valid ID.
  * - `invalid-item-id`: a `^ci-...` block ID at a line end that is not a valid ID.
  * - `item-id-on-non-task-line`: a valid `^ci-...` block ID on a line without a checkbox.
+ * - `checklist-without-items`: the list above a valid `^ck-` line has no items. The user may be
+ *   emptying this copy, which must not empty the others.
+ * - `checklist-split`: a blank line or text cuts items off the top of a copy.
+ * - `item-in-two-checklists`: the copy lists an item that another checklist lists too.
  */
 export type DiagnosticCode =
   | 'checklist-id-without-list'
   | 'invalid-checklist-id'
   | 'invalid-item-id'
   | 'item-id-on-non-task-line'
+  | 'checklist-without-items'
+  | 'checklist-split'
+  | 'item-in-two-checklists'
 
 /** A marker the parser cannot use. */
 export interface Diagnostic {
@@ -119,6 +126,13 @@ export interface ParseOptions {
    * whose ID is owned by B is a mirror, not an item.
    */
   readonly itemOwner?: (itemId: string) => string | undefined
+  /** Items that two checklists claim. Copies that list one of them are diagnostics. */
+  readonly contestedIds?: ReadonlySet<string>
+  /**
+   * Set it once every new item has got an ID. A copy where no list item has an ID then counts as a
+   * checklist without items.
+   */
+  readonly requiresItemIds?: boolean
 }
 
 /** A list followed by a valid checklist ID line. */
@@ -126,6 +140,15 @@ interface MarkedList {
   readonly id: string
   readonly idLine: number
   readonly range: LineRange
+}
+
+/** A marked list as parsed, with what is wrong with the list as a whole. */
+interface ParsedList {
+  readonly copy: ChecklistCopy
+  readonly mirrors: readonly Mirror[]
+  /** The lists above with items that are cut off this one. */
+  readonly splitOff: readonly LineRange[]
+  readonly problem: DiagnosticCode | undefined
 }
 
 /** A task line with the lines that belong to it. */
@@ -149,6 +172,10 @@ const MESSAGES: Readonly<Record<DiagnosticCode, string>> = {
   'invalid-checklist-id': 'The checklist ID may contain only letters, digits and hyphens',
   'invalid-item-id': 'The item ID may contain only letters, digits and hyphens',
   'item-id-on-non-task-line': 'The item ID is on a line that has no checkbox',
+  'checklist-without-items': 'The checklist has no items that can be synced',
+  'checklist-split':
+    'A blank line or text splits the checklist; remove it, or put a heading there to split the list',
+  'item-in-two-checklists': 'The checklist has an item that is also in another checklist',
 }
 
 /**
@@ -179,20 +206,34 @@ export function parseNote(markdown: string, options: ParseOptions = {}): ParseRe
     }
   }
 
-  // The items of a list with a broken checklist ID are not mirrors: they must not sync until the
-  // user fixes the ID.
-  const outside = mirrorsOutside(classified, [...lists.map((list) => list.range), ...brokenRanges])
   const isHealthy = (range: LineRange): boolean => !found.some(({ line }) => contains(range, line))
-  const copies = lists
-    .filter((list) => isHealthy(list.range))
-    .map((list) => parseCopy(classified, list, options))
+  const parsedLists = lists.map((list) => parseMarkedList(lines, classified, list, options))
+  const healthyLists = parsedLists.filter(
+    ({ copy, problem }) => problem === undefined && isHealthy(copy.listRange),
+  )
+  // The items of a list with a broken checklist ID are not mirrors: they must not sync until the
+  // user fixes the ID. The same goes for the part that is cut off a checklist.
+  const splitOff = parsedLists.flatMap((list) => list.splitOff)
+  const outside = mirrorsOutside(classified, [
+    ...lists.map((list) => list.range),
+    ...brokenRanges,
+    ...splitOff,
+  ])
+  const listProblems = parsedLists.flatMap(({ copy, problem }): Diagnostic[] =>
+    problem !== undefined && isHealthy(copy.listRange)
+      ? [{ code: problem, line: copy.idLine, message: MESSAGES[problem], checklistId: copy.id }]
+      : [],
+  )
   return {
-    checklists: copies.map(({ copy }) => copy),
+    checklists: healthyLists.map(({ copy }) => copy),
     mirrors: [
-      ...copies.flatMap(({ mirrors }) => mirrors),
+      ...healthyLists.flatMap(({ mirrors }) => mirrors),
       ...outside.filter((mirror) => isHealthy(mirror.range)),
-    ].sort((a, b) => a.range.start - b.range.start),
-    diagnostics: found.map((diagnostic) => withDisabled(diagnostic, lists, outside)),
+    ].sort((x, y) => x.range.start - y.range.start),
+    diagnostics: [
+      ...found.map((diagnostic) => withDisabled(diagnostic, lists, outside)),
+      ...listProblems,
+    ].sort((x, y) => x.line - y.line),
   }
 }
 
@@ -257,6 +298,70 @@ export function listRangeEndingAt(
 
 function isListPart(line: ClassifiedLine | undefined): boolean {
   return line?.kind === 'task' || line?.kind === 'list-item' || line?.kind === 'indented'
+}
+
+function parseMarkedList(
+  lines: readonly string[],
+  classified: readonly ClassifiedLine[],
+  list: MarkedList,
+  options: ParseOptions,
+): ParsedList {
+  const { copy, mirrors } = parseCopy(classified, list, options)
+  const present = new Set([...copy.items, ...mirrors].map(({ id }) => id))
+  const parts = listsBefore(lines, classified, list.range.start).flatMap((range) => {
+    const ids = parseList(classified, range).occurrences.flatMap(({ id }) =>
+      id !== undefined && options.itemOwner?.(id) === list.id ? [id] : [],
+    )
+    return ids.length > 0 ? [{ range, ids }] : []
+  })
+  const isCutOff = parts.some(({ ids }) => ids.some((id) => !present.has(id)))
+  return {
+    copy,
+    mirrors,
+    splitOff: isCutOff ? parts.map(({ range }) => range) : [],
+    problem: listProblem(copy, isCutOff, options),
+  }
+}
+
+function listProblem(
+  { items }: ChecklistCopy,
+  isCutOff: boolean,
+  { contestedIds, requiresItemIds }: ParseOptions,
+): DiagnosticCode | undefined {
+  if (isCutOff) {
+    return 'checklist-split'
+  }
+  if (!items.some(({ id }) => id !== undefined || requiresItemIds !== true)) {
+    return 'checklist-without-items'
+  }
+  return items.some(({ id }) => id !== undefined && contestedIds?.has(id) === true)
+    ? 'item-in-two-checklists'
+    : undefined
+}
+
+/**
+ * The lists above a list with only blank lines and text between them, from the bottom up. Not past
+ * a checklist ID, because the list above that is another copy.
+ */
+function listsBefore(
+  lines: readonly string[],
+  classified: readonly ClassifiedLine[],
+  start: number,
+): readonly LineRange[] {
+  const ranges: LineRange[] = []
+  for (let i = start - 1; i >= 0; i--) {
+    const kind = classified[i]?.kind
+    if (kind === 'heading' || kind === 'ignored' || /^[ \t]*\^ck-/.test(lines[i] ?? '')) {
+      break
+    }
+    // Indented text can also stand under a paragraph.
+    const range = isListPart(classified[i]) ? listRangeEndingAt(classified, i + 1) : undefined
+    if (range) {
+      ranges.push(range)
+      i = range.start
+    }
+  }
+  return ranges
 }
 
 function parseCopy(

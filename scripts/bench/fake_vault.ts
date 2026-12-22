@@ -3,7 +3,6 @@
 import { ChecklistIndex } from '../../src/checklist_index.js'
 import { IndexUpdater, type NoteFile, type NoteSource } from '../../src/index_updater.js'
 import type { SyncIo } from '../../src/state_sync.js'
-import { applyStateEdits } from '../../src/state_writer.js'
 
 interface Note {
   readonly text: string
@@ -38,7 +37,7 @@ export class FakeVault {
       write: async (path, edit) => {
         const { text } = this.note(path)
         this.writeCount += 1
-        await this.edit(path, applyStateEdits(text, edit(text)))
+        await this.edit(path, edit(text))
       },
       notice: (message) => {
         this.notices.push(message)

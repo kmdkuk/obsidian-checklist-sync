@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PluginData, SAVE_DELAY_MS } from './plugin_data.js'
-import { baseToData, EMPTY_BASE, type SyncBase, withItems } from './sync_base.js'
+import { baseToData, EMPTY_BASE, type SyncBase } from './sync_base.js'
 
-const BASE: SyncBase = withItems(
-  EMPTY_BASE,
-  new Map([['ci-a', { state: 'x', text: 'Passport', lines: [] }]]),
-)
+const BASE: SyncBase = {
+  ...EMPTY_BASE,
+  items: new Map([['ci-a', { state: 'x', text: 'Passport', lines: [] }]]),
+}
 
 function setup(save = vi.fn<(data: unknown) => Promise<void>>().mockResolvedValue()): {
   data: PluginData

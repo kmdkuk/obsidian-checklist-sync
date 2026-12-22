@@ -1,5 +1,5 @@
 import { isChecklistId, isItemId } from './block_id.js'
-import type { BodyLine, ChecklistContent, ItemContent } from './checklist_parser.js'
+import type { BodyLine, ItemContent } from './checklist_parser.js'
 
 /** An item's place in a checklist. The order in `BaseChecklist.items` is the document order. */
 export interface BaseItem {
@@ -15,6 +15,14 @@ export interface BaseChecklist {
   readonly items: readonly BaseItem[]
 }
 
+/** What a note that sync could not bring up to date was last in step with (see behind.ts). */
+export interface BehindNote {
+  /** By item ID. */
+  readonly items: ReadonlyMap<string, ItemContent>
+  /** By checklist ID. */
+  readonly checklists: ReadonlyMap<string, BaseChecklist>
+}
+
 /**
  * The base snapshot: what was last synced (see ADR 0002). Merges compare the notes with it. It is
  * only a cache: without it, merges use the newest copy.
@@ -25,10 +33,10 @@ export interface SyncBase {
   /** By item ID, `ci-...`. */
   readonly items: ReadonlyMap<string, ItemContent>
   /**
-   * Notes that sync could not bring up to date, by path and item ID. The value is a state
-   * that does not count as a change in that note (see behind.ts). Most notes have no entry.
+   * Notes that sync could not bring up to date, by path. What they hold here does not count as a
+   * change in that note (see behind.ts). Most notes have no entry.
    */
-  readonly behind: ReadonlyMap<string, ReadonlyMap<string, string>>
+  readonly behind: ReadonlyMap<string, BehindNote>
 }
 
 /** The base of a vault that was never synced. */
@@ -46,7 +54,7 @@ export function baseFromData(data: unknown): SyncBase {
   return {
     checklists: validEntries(data['checklists'], isChecklistId, toBaseChecklist),
     items: validEntries(data['items'], isItemId, toItemContent),
-    behind: validEntries(data['behind'], (path) => path !== '', toBehindStates),
+    behind: validEntries(data['behind'], (path) => path !== '', toBehindNote),
   }
 }
 
@@ -56,37 +64,12 @@ export function baseToData(base: SyncBase): unknown {
     checklists: Object.fromEntries(base.checklists),
     items: Object.fromEntries(base.items),
     behind: Object.fromEntries(
-      Array.from(base.behind, ([path, states]) => [path, Object.fromEntries(states)]),
+      Array.from(base.behind, ([path, { items, checklists }]) => [
+        path,
+        { items: Object.fromEntries(items), checklists: Object.fromEntries(checklists) },
+      ]),
     ),
   }
-}
-
-/** Add or replace items. Returns the same base if there are none. */
-export function withItems(base: SyncBase, items: ReadonlyMap<string, ItemContent>): SyncBase {
-  return items.size === 0 ? base : { ...base, items: new Map([...base.items, ...items]) }
-}
-
-/**
- * Add or replace checklists. Items without an ID are left out. Returns the same base if there are
- * none.
- */
-export function withChecklists(
-  base: SyncBase,
-  checklists: ReadonlyMap<string, ChecklistContent>,
-): SyncBase {
-  if (checklists.size === 0) {
-    return base
-  }
-  const added = Array.from(checklists, ([id, content]): [string, BaseChecklist] => [
-    id,
-    {
-      preamble: content.preamble,
-      items: content.items.flatMap((item) =>
-        item.id === undefined ? [] : [{ id: item.id, depth: item.depth }],
-      ),
-    },
-  ])
-  return { ...base, checklists: new Map([...base.checklists, ...added]) }
 }
 
 /**
@@ -98,16 +81,19 @@ export function prunedBase(
   usedIds: ReadonlySet<string>,
   paths: ReadonlySet<string>,
 ): SyncBase {
-  const checklists = new Map(Array.from(base.checklists).filter(([id]) => usedIds.has(id)))
-  const items = new Map(Array.from(base.items).filter(([id]) => usedIds.has(id)))
+  const checklists = usedEntries(base.checklists, usedIds)
+  const items = usedEntries(base.items, usedIds)
   const behind = new Map(
     Array.from(base.behind)
       .filter(([path]) => paths.has(path))
-      .map(([path, states]): [string, ReadonlyMap<string, string>] => [
+      .map(([path, note]): [string, BehindNote] => [
         path,
-        new Map(Array.from(states).filter(([id]) => usedIds.has(id))),
+        {
+          items: usedEntries(note.items, usedIds),
+          checklists: usedEntries(note.checklists, usedIds),
+        },
       ])
-      .filter(([, states]) => states.size > 0),
+      .filter(([, note]) => note.items.size + note.checklists.size > 0),
   )
   return checklists.size === base.checklists.size &&
     items.size === base.items.size &&
@@ -116,8 +102,18 @@ export function prunedBase(
     : { checklists, items, behind }
 }
 
+function usedEntries<T>(
+  entries: ReadonlyMap<string, T>,
+  usedIds: ReadonlySet<string>,
+): ReadonlyMap<string, T> {
+  return new Map(Array.from(entries).filter(([id]) => usedIds.has(id)))
+}
+
 function behindCount(behind: SyncBase['behind']): number {
-  return Array.from(behind.values()).reduce((sum, { size }) => sum + size, 0)
+  return Array.from(behind.values()).reduce(
+    (sum, { items, checklists }) => sum + items.size + checklists.size,
+    0,
+  )
 }
 
 function validEntries<T>(
@@ -135,9 +131,13 @@ function validEntries<T>(
   return entries
 }
 
-function toBehindStates(value: unknown): ReadonlyMap<string, string> | undefined {
-  const states = validEntries(value, isItemId, (state) => (isState(state) ? state : undefined))
-  return states.size === 0 ? undefined : states
+function toBehindNote(value: unknown): BehindNote | undefined {
+  if (!isRecord(value)) {
+    return undefined
+  }
+  const items = validEntries(value['items'], isItemId, toItemContent)
+  const checklists = validEntries(value['checklists'], isChecklistId, toBaseChecklist)
+  return items.size + checklists.size === 0 ? undefined : { items, checklists }
 }
 
 /** A state is one code point, as in the parser. */

@@ -125,7 +125,7 @@ function tasksIn(
 }
 
 /** True if the line ends with a block ID that is not an item ID. A line can hold only one. */
-function hasUserBlockId({ rest }: TaskLine): boolean {
+export function hasUserBlockId({ rest }: TaskLine): boolean {
   const id = BLOCK_ID_AT_END.exec(rest)?.[1]
   return id !== undefined && !isItemId(id)
 }

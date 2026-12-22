@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-21
-- Amended: 2026-12-22 (#9, #20, #47)
+- Amended: 2026-12-22 (#9, #10, #20, #47)
 
 ## Context
 
@@ -92,6 +92,12 @@ A mirror of one item (partial sync) in another note, for example a daily note:
   checklist.
 - A list with blank lines between its items (a loose list) is not supported. Only the part
   after the last blank line belongs to the checklist.
+- Blank lines or text can also split a copy by accident, into two or more parts. If a list above a
+  copy, with only blank lines, text and other lists between them, holds an item of the checklist that
+  the copy lacks, that is a diagnostic. Then the copy and every list above it with items of the
+  checklist stop syncing until the user joins them. A heading, a code block or another `^ck-` line
+  between them means that the user split the list on purpose: the items above it are then removed
+  from the checklist.
 - Lines inside fenced code blocks and frontmatter are never part of a checklist or a mirror.
 - List markers `-`, `*`, `+` and ordered markers (`1.`, `1)`) are all allowed.
 - Task lines are items. Nesting comes from indentation. A task nested under a task is a child
@@ -137,6 +143,15 @@ Rules for mirrors:
 - A mirror syncs the check state and the text. The text is the task line without its ID, plus
   the lines without a checkbox that belong to it. Nested tasks under a mirror are synced
   through their own item IDs, if they have one.
+- A mirror nests every line under its task line, also those that are not nested under the item in
+  the checklist. Otherwise a mirror inside a copy could change the depth of the items below it.
+- A mirror may lack lines without that being a change: a task line pasted alone has none, and a
+  copy that lost its `^ck-` line keeps only those above the first line that is not nested. If a
+  mirror has no lines, or just the lines above the first one that is not nested in the base (or in
+  what the mirror was last in step with), its state and text still sync, and sync adds the missing
+  lines to it. So removing all lines of an item in a mirror brings them back; remove them in a copy.
+  Other changes to the lines of a mirror sync as usual. Without a base, a newest mirror that lacks
+  lines takes those of the newest list item, or else of the newest mirror that has some.
 - Only the copies of the checklist decide whether an item exists and where it is. A mirror
   stays where the user put it, never adds the item to other copies, and is never moved by sync.
 - When an item is removed from the checklist, its mirrors stay and keep syncing with each
@@ -166,9 +181,9 @@ The user checked `Passport` in the daily note, so `Passport` becomes `[x]` in ev
   text as last synced. It is stored in plugin data (`saveData`) and is only a cache. If it is
   lost, or another device replaces it, merges fall back to the newest copy (see below). Entries
   with no copies or mirrors left are removed when the index is rebuilt.
-- The base also remembers, by note and item, the check states that fell behind: the state in a line
-  that sync could not read or write while the item changed (see "Deleted copies, pasted copies and
-  broken markers").
+- The base also remembers what fell behind: for each note that sync could not read or write while
+  something changed, the content of the items and the structure and preamble of the checklists that
+  the note was last in step with (see "Deleted copies, pasted copies and broken markers").
 
 ### Conflicts
 
@@ -189,8 +204,23 @@ item by item and field by field:
   two occurrences in one note differ and the plugin cannot tell which was edited last, it also
   shows a Notice.
 - Items added in any copy of the checklist are kept. An item removed in one copy and edited in
-  another copy stays (the edit wins, so nothing is lost). An edit in a mirror does not count
-  here: it never brings a removed item back.
+  another copy stays (the edit wins, so nothing is lost), whichever note syncs first. An edit in a
+  mirror does not count here: it never brings a removed item back.
+- The structure is merged as a tree. What each copy changed against the base (items it added,
+  removed, moved or nested) is applied to the structure in the base, from the oldest copy to the
+  newest, so the newest wins. When an item is removed, those of its children that stay take its
+  place. An item that is added or moved under a parent that is gone goes below the nearest ancestor
+  that is left. If two copies nest two items under each other, the newer copy decides which one is
+  the parent. The merge never removes the last item.
+- The time of a change is the newest time of the lines it is about: the lines of the item, or the
+  whole list for the structure and preamble. A deleted line has no time of its own. If no line of
+  an item or a list has one, the last edit in the editor counts.
+- Before the result is written, depths that the merged lines no longer allow are reduced: an item is
+  at most one level deeper than the list line above it. Tasks without an ID and mirrors do not
+  count here, so items nested under one of them are top items for the other copies.
+- A write changes only what differs, and is checked by reading the result back. If it does not read
+  as intended, the note is not written. A note that changed between the read and the write is not
+  written either: its own change event starts a sync that catches up.
 
 ```text
 base:   - [ ] Passport ^ci-p3x7ka   - [ ] Charger ^ci-x9a0de
@@ -205,11 +235,41 @@ result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and
   copies. Writes to open notes stay out of the undo history. A note open in several panes is written
   in each of them: Obsidian copies a change in one pane to the others as an ordinary change, which
   undo there would revert.
-- Known limits: undo in a pane still reverts the sync if that pane got the write from Obsidian, as an
+- For about 10 ms after an edit in one pane, the other panes have an older text, until Obsidian copies
+  the edit. A write in that moment is skipped in every pane, and the sync of that edit brings the
+  note up to date.
+- When sync has replaced text that the user typed, undoing that typing would mix both: the editor
+  moves the undo step past the write, so old text can end up inside the new one or on the line next to
+  it. Right after an undo or redo, the plugin repairs the lines it affected, also outside the undo
+  history:
+  - A line that sync rewrote, and that the user did not edit since, gets back what sync wrote. Edits
+    made after the write can still be undone and redone.
+  - An ID that sync added stays at the end of its line. If the undo took the line away, the ID goes
+    too, so that it cannot end up on another item.
+  - A line next to one that sync removed loses the pieces of the removed line that the undo put on
+    it. A whole item that the undo put there gets a line of its own.
+    The same goes for a line that sync added in that place.
+  - Every other line stays exactly as the undo made it. So does a line that reads as the user had it
+    before, and one that the repair cannot be sure about. A repair never removes an item.
+- Known limit: if the user edited a line both before and after sync wrote it, an undo can mix the
+  texts.
+- Known limit: undo does not revert the user's own older edit of a line that sync wrote later, even if
+  sync changed another part of the line.
+- Known limit: undo and redo around lines that sync added or removed can leave a blank line in a list,
+  which splits it (see "Checklist boundaries"), or a line that the user had removed. If the user
+  removed an item and sync added it again, undo adds a second one, which is a mirror and brings back
+  its old text.
+- Known limit: next to a line that sync removed, pieces of that line can stay if the user had edited
+  the line next to it, or on a line of their own. They can also end up on a line that sync gave an ID.
+  An undo there can also join two lines without an ID, or put the end of a line on a line of its own.
+- Known limit: if sync added an item right below a line, text that an undo brings back at the end of
+  that line can end up on a line of its own below the item.
+- Known limit: an item that sync wrote, and that the user then removes, can come back from an undo or
+  redo with only part of its text.
+- Known limit: after an undo in one pane, an undo in another pane of the same note may do nothing once.
+- Known limit: undo in a pane still reverts the sync if that pane got the write from Obsidian, as an
   ordinary change. That happens when the pane was in Reading view during the write and then goes
-  back to editing. It also happens when the write falls in the moment (about 10 ms) in which
-  Obsidian has not yet copied an edit from one pane to the other: sync writes only to the panes
-  whose text equals that of the first one.
+  back to editing.
 
 ### Startup and bulk changes
 
@@ -234,6 +294,33 @@ stops typing: 1000 ms after the last change to the note), the plugin adds
 ` ^ci-<new id>` to the end of that line in the note being edited, through the editor, and
 writes the item to the other copies. The cursor stays before the ID, so typing goes on into the
 item's text. Task lines without an ID outside a synced checklist are not touched.
+
+Enter in the text right before the ID puts the line break behind the ID. Otherwise the ID would move
+to the new line: the item would lose its identity, and the new item would replace it in the other
+copies. This is only for typing: Enter in the middle of the text, pasted text and lines without an
+item ID work as usual. Shift+Enter works the same way, also when it replaces a selection that ends
+right before the ID, and starts a line that belongs to the item.
+Obsidian gives it no user event, so a change without one also counts if it adds only a line break and
+an indent there, for example by another plugin.
+
+- Known limit: until there is text on the new line after Shift+Enter, it is a blank line, which breaks
+  the copy. If the user pauses for a second there, the plugin shows a Notice. Nothing is removed from
+  the other copies, and the copy syncs again as soon as the line has text.
+
+```text
+before:       - [ ] Buy| ^ci-k2d9wr
+Enter:        - [ ] Buy ^ci-k2d9wr
+              - [ ] |
+Shift+Enter:  - [ ] Buy ^ci-k2d9wr
+                    |
+```
+
+Two kinds of new items get no ID. They stay in their copy only, and a write keeps them below the
+item they were under:
+
+- An item without text. The user is still writing it, and it syncs once it has a text.
+- An item that ends with a block ID of the user, such as `^todo`. A line can hold only one block ID.
+  The plugin shows a Notice once.
 
 ```text
 just typed:      - [ ] Adapter|
@@ -272,19 +359,29 @@ it. Task lines that already have a `ci-` ID keep it and become mirrors of their 
   ID adds a mirror. Both are synced like any other.
 - A marker the parser cannot use is a diagnostic. The plugin does not write to or from the copy
   or mirror that holds it until the user fixes it, and it shows a Notice. Examples are a `^ck-`
-  line that does not follow a list and a blank line, and an invalid `ci-` ID. The other copies
-  and mirrors keep syncing with each other, and so do other checklists.
-- A copy or mirror that sync skips or fails to write keeps its old check state while the others move
-  on. When it can sync again, that old state is not a change: the line gets the current state. Any
-  other state is a change the user made in the meantime, and it syncs. This also covers a copy that
-  is inside a code block for a while, such as below a fence the user has not closed yet. Known
-  limits: it is not tracked for an item ID that the user removes and adds back later, and one note
-  holding several copies of an item, of which only some were skipped or written, has a single
-  remembered state for all of them. An item that is not in the base yet (first run, or lost plugin
-  data) is not tracked either, so a copy that was broken at that time counts as changed once fixed.
-- Removing every item of a copy by hand leaves a `^ck-` line with no list. That is a broken
-  marker: the plugin skips the copy and shows a Notice. Removing every item is never propagated,
+  line that does not follow a list and a blank line, an invalid `ci-` ID, a copy that a blank line
+  splits, and an item that two checklists list although neither has it in the base. The other
+  copies and mirrors keep syncing with each other, and so do other checklists.
+- A copy or mirror that sync skips or fails to write keeps its old content while the others move on.
+  When it can sync again, that old content is not a change: the note gets the current content. Any
+  other difference is a change the user made in the meantime, and it syncs. For the structure, only
+  what the user changed against the remembered one counts, so an item added elsewhere is not removed
+  again. This also covers a copy that is inside a code block for a while, such as below a fence the
+  user has not closed yet.
+- Known limits: what fell behind is not tracked for an item ID that the user removes and adds back
+  later. One note holding several copies of an item or a checklist, of which only some were skipped
+  or written, has a single remembered content for all of them; an item removed elsewhere can then
+  come back. An item that is not in the base yet (first run, or lost plugin data) is not tracked
+  either, so a copy that was broken at that time counts as changed once fixed. In a copy that is
+  split, a part whose items were all removed elsewhere holds only mirrors. An edit there does not
+  keep the item in the checklist when the user joins the parts.
+- Removing every item of a copy by hand leaves a `^ck-` line with no list, or with a list that has no
+  item with an ID: only the preamble, items without text, or mirrors of other checklists. That is a
+  diagnostic: the plugin skips the copy and shows a Notice. Removing every item is never propagated,
   like deleting the copy; the other copies keep their items.
+- An item can move to another checklist by cut and paste. Until it is gone from the old checklist, it
+  is a mirror in the new one. As soon as it is gone, the notes that hold it sync again, and it
+  becomes an item of the new one.
 
 ### Display
 
@@ -344,8 +441,14 @@ Live Preview, cursor on "Charger":
   any note.
 - Known limit: when a copy holds an item and also a mirror of it, removing the item line makes the
   mirror the first occurrence of the ID in that copy, so the mirror becomes the list item and the
-  item stays in the checklist. To remove the item, remove both lines. Check state sync is not
-  affected, because items and mirrors sync the same state.
+  item stays in the checklist, also if the line was removed in another copy. To remove the item,
+  remove both lines.
+- Known limit: a mirror inside a copy of another checklist becomes an item of that checklist when the
+  item is removed from its own.
+- Known limit: pasting or restoring an old version of a copy counts as a change by the user, and it
+  reaches the other copies.
+- Known limit: the Live Preview decoration does not know the base, so it also hides the `^ck-` line of
+  a copy that is split.
 - The Live Preview decoration is new v1 work that no existing issue covers. A command that
   inserts a mirror of one item is not planned for v1.
 - #11 refuses lists whose task lines already carry the user's own block IDs.
