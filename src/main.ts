@@ -1,5 +1,6 @@
 import { editorLivePreviewField, Plugin } from 'obsidian'
 import { ChecklistIndex } from './checklist_index.js'
+import { registerMakeSyncedCommand } from './make_synced_command.js'
 import { markerHiding } from './marker_hiding.js'
 import { type ChecklistSyncSettings, settingsFromData } from './settings.js'
 import { registerChecklistIndex } from './vault_index.js'
@@ -14,6 +15,7 @@ export default class ChecklistSyncPlugin extends Plugin {
       markerHiding((state) => state.field(editorLivePreviewField, false) ?? false),
     )
     registerChecklistIndex(this, this.checklistIndex)
+    registerMakeSyncedCommand(this, this.checklistIndex)
   }
 
   async loadSettings(): Promise<void> {
