@@ -253,6 +253,48 @@ describe('StateSync with a copy that fell behind', () => {
     expect(Array.from(sync.base.behind.keys())).toEqual([])
   })
 
+  it('stores a failed write under the path the note had in that round', async () => {
+    const list1 = '- [ ] A ^ci-a\n- [ ] X ^ci-x\n\n^ck-a\n'
+    const own = '- [ ] B ^ci-b\n\n^ck-b\n'
+    const withMirror = '- [ ] B ^ci-b\n- [ ] X ^ci-x\n\n^ck-b\n'
+    const { io, sync } = await synced({ 'a.md': list1 })
+    // After `a.md`, or two checklists would claim the item.
+    io.set('a2.md', list1)
+    io.set('b.md', withMirror)
+    io.set('b2.md', own)
+    await sync.syncAll()
+    // While the first round writes, another note takes the place of `b.md`.
+    io.beforeWrite = () => {
+      io.beforeWrite = () => undefined
+      io.set('b-old.md', withMirror, 1)
+      sync.noteMoved('b.md', 'b-old.md')
+      io.set('b.md', own, 1)
+      io.failingWrites.add('b.md')
+    }
+
+    await change(io, sync, 'a.md', '- [ ] A ^ci-a\n\n^ck-a\n')
+
+    expect(sync.base.checklists.get('ck-b')?.items).toHaveLength(2)
+    expect(Array.from(sync.base.behind.keys())).toEqual(['b.md'])
+  })
+
+  it.each([
+    ['text', '- [ ] A2 ^ci-a\n  - old', '- [ ] A2 ^ci-a\n  - new'],
+    ['lines', '- [ ] A ^ci-a\n  - mine', '- [ ] B ^ci-a\n  - mine'],
+  ])('keeps what changed elsewhere if only the %s changed here', async (_, fixed, expected) => {
+    const end = '\n- [ ] C ^ci-c\n\n^ck-a\n'
+    const old = `- [ ] A ^ci-a\n  - old${end}`
+    const { io, sync } = await synced({ 'a.md': old, 'b.md': old })
+    await change(io, sync, 'b.md', old.replace('ci-c', 'ci-c_'))
+    const [task] = expected.replace('A2', 'A').split('\n')
+    await change(io, sync, 'a.md', `${task}\n  - new${end}`)
+
+    await change(io, sync, 'b.md', fixed + end)
+
+    expect([io.text('a.md'), io.text('b.md')]).toEqual([expected + end, expected + end])
+    expect(sync.base.behind.size).toBe(0)
+  })
+
   it('stores nothing for a note that was deleted during the sync', async () => {
     const { io, sync } = await synced({ 'a.md': list(' '), 'b.md': list(' ') })
     io.beforeWrite = () => {

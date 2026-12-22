@@ -24,8 +24,10 @@ export interface LineBeforeUndo {
   /** Where the line is in the current document. */
   readonly range: Range
   readonly text: string
-  /** If sync wrote the line: the texts it can have without being a mix, first the current one. */
-  readonly allowed?: readonly string[]
+  /** The text is as sync wrote it. */
+  readonly isWritten: boolean
+  /** What else the line was before, so what is no mix. */
+  readonly seen: readonly string[]
   /** The ID that sync added to the line. */
   readonly added?: { readonly id: string; readonly pos: number }
   /** The user had typed the line, and the undo took that back. */
@@ -34,17 +36,18 @@ export interface LineBeforeUndo {
   readonly leftovers?: readonly Range[]
   /** The undo removed a line break next to the line, and there is text on the other side. */
   readonly isJoined: boolean
-  /** Sync wrote the line. Otherwise only what was added to it is taken away. */
-  readonly isSynced: boolean
-  /** The undo may have left pieces of a line next to it here. */
-  readonly isNeighbour: boolean
+  /** The undo may have left pieces of a line that sync removed here. */
+  readonly isNextToRemoved: boolean
+  /** What the undo put here can also be the user's own text. */
+  readonly canGetOwnText: boolean
+  /** The undo put a line break in the line or next to it: a line came back, not only pieces. */
+  readonly hasNewBreak: boolean
   readonly hasTextAbove: boolean
   readonly hasTextBelow: boolean
 }
 
 const STATE_BRACKETS = /^([ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)(.*?)\](?=[ \t]|$)/su
 const CHECKLIST_ID_LINE = /^[ \t]*\^ck-\S+[ \t]*$/
-const ONLY_ITEM_IDS = /^(?:[ \t]*\^ci-[^\s^]+)+[ \t]*$/
 const WHOLE_LINE = /(?:[-*+]|\d[.)])[ \t]+\[.\]|\^ck-/su
 const BLOCK_IDS = /\^c[ik]-[^\s^]*/g
 
@@ -59,70 +62,55 @@ export function fateOf(
   const hasLostBreakBelow = isRemoved(change, to)
   const start = change.changes.mapPos(from, 1)
   const end = change.changes.mapPos(to, 1)
+  const isTextRemoved =
+    text.trim() === '' || isRemoved(change, from + text.length - text.trimStart().length)
   return {
     // The user had typed the line, together with a line break above or below it.
-    isGone:
-      (hasLostBreakAbove || hasLostBreakBelow) &&
-      isRemoved(change, from + text.length - text.trimStart().length),
+    isGone: (hasLostBreakAbove || hasLostBreakBelow) && isTextRemoved,
     isJoinedAbove: hasLostBreakAbove && doc.lineAt(start).from !== start,
     isJoinedBelow: hasLostBreakBelow && doc.lineAt(end).to !== end,
   }
 }
 
-/** What is needed to repair the synced lines and those next to them after an undo or redo. */
+/**
+ * What is needed to repair the synced lines after an undo or redo. Lines that sync has nothing to
+ * do with are not among them: they stay as the undo makes them.
+ */
 export function linesBeforeUndo(
   synced: readonly SyncedLine[],
   change: DocChange,
 ): readonly LineBeforeUndo[] {
   const { doc } = change.startState
-  // Lines that the undo changed can have got pieces of a line that sync wrote or removed.
-  const touched = new Set<number>()
-  change.changes.iterChangedRanges((fromA, toA) => {
-    for (const { from, to, number, text } of [doc.lineAt(fromA), doc.lineAt(toA)]) {
-      const isNextToBreak = isRemoved(change, from - 1) || isRemoved(change, to)
-      if (isNextToBreak || itemIdOf(text) !== undefined || CHECKLIST_ID_LINE.test(text)) {
-        touched.add(from)
-      }
-      if (isRemoved(change, to) && number < doc.lines) {
-        touched.add(doc.line(number + 1).from)
-      }
-    }
-  })
-  return [
-    ...synced
-      .filter(({ pos }) => isTouched(doc.lineAt(pos), change))
-      .map((line) => lineBeforeUndo(line, change)),
-    ...Array.from(touched, (pos) => ({
-      ...lineBeforeUndo({ pos, undone: [], isNextToRemoved: true }, change),
-      isSynced: false,
-    })),
-  ]
+  return synced
+    .filter(({ pos }) => isTouched(doc.lineAt(pos), change))
+    .map((line) => lineBeforeUndo(line, change))
 }
 
-function lineBeforeUndo(
-  { pos, written, addedId, undone, isNextToRemoved }: SyncedLine,
-  change: DocChange,
-): LineBeforeUndo {
+function lineBeforeUndo(line: SyncedLine, change: DocChange): LineBeforeUndo {
   const { doc } = change.startState
   const { changes } = change
-  const { from, to, text, number } = doc.lineAt(pos)
-  const { isGone, isJoinedAbove, isJoinedBelow } = fateOf(pos, change)
-  const isWritten = written === text
+  const { from, to, text, number } = doc.lineAt(line.pos)
+  const { isGone, isJoinedAbove, isJoinedBelow } = fateOf(line.pos, change)
+  const isWritten = line.written === text
   const hasText = (other: number): boolean =>
     other >= 1 && other <= doc.lines && doc.line(other).text.trim() !== ''
+  const idPos = from + text.lastIndexOf('^')
   return {
     range: { from: changes.mapPos(from, 1), to: changes.mapPos(to, -1) },
     text,
+    isWritten,
+    seen: line.seen,
     isGone,
     isJoined: isGone || isJoinedAbove || isJoinedBelow,
-    isSynced: true,
-    isNeighbour: isNextToRemoved,
+    isNextToRemoved: line.isNextToRemoved,
+    // Nothing the user writes is behind an ID.
+    canGetOwnText: line.canGetOwnText && !hasIdAtEnd(text),
+    hasNewBreak: hasNewBreak(change, { from, to }),
     hasTextAbove: hasText(number - 1),
     hasTextBelow: hasText(number + 1),
-    ...(isWritten ? { allowed: [text, ...undone] } : {}),
     ...(isWritten && isGone ? { leftovers: keptRanges(change, { from, to }) } : {}),
-    ...(addedId !== undefined && itemIdOf(text) === addedId
-      ? { added: { id: addedId, pos: changes.mapPos(from + text.lastIndexOf('^'), 1) } }
+    ...(line.addedId !== undefined && itemIdOf(text) === line.addedId && !isRemoved(change, idPos)
+      ? { added: { id: line.addedId, pos: changes.mapPos(idPos, 1) } }
       : {}),
   }
 }
@@ -165,7 +153,8 @@ export function repairChanges(doc: Text, before: readonly LineBeforeUndo[]): Cha
   // Each step needs what the ones before it cleaned up.
   const steps: readonly Repair[] = [
     withoutLeftovers,
-    withoutStrayIds,
+    // First, so that the line they are on now has only its own.
+    (current, line) => (line.isGone ? withIdInPlace(current, line) : []),
     withIdInPlace,
     withoutNewBreaks,
     withLineBreaks,
@@ -188,17 +177,6 @@ export function repairChanges(doc: Text, before: readonly LineBeforeUndo[]): Cha
 /** Removes what sync had written into a line that the undo removed. */
 function withoutLeftovers(_doc: Text, { leftovers = [] }: LineBeforeUndo): readonly ChangeSpec[] {
   return leftovers.filter(({ from, to }) => from < to)
-}
-
-/** Removes IDs of lines that are gone from before or after a line that did not change itself. */
-function withoutStrayIds(doc: Text, line: LineBeforeUndo): readonly ChangeSpec[] {
-  // The undo can also have given a task its own ID back.
-  const canGetId = taskOf(line.text) !== undefined && itemIdOf(line.text) === undefined
-  return canGetId
-    ? []
-    : piecesAround(doc, line).filter(({ from, to }) =>
-        ONLY_ITEM_IDS.test(doc.sliceString(from, to)),
-      )
 }
 
 /** True if the line is the same as before, with nothing else on it. */
@@ -230,47 +208,53 @@ function withIdInPlace(doc: Text, line: LineBeforeUndo): readonly ChangeSpec[] {
     return []
   }
   const { from, to, text } = doc.lineAt(added.pos)
-  const id = ` ^${added.id}`
-  const start = text.indexOf(id)
-  if (start === -1) {
+  const token = `^${added.id}`
+  // By position, as another line can have the same ID.
+  if (doc.sliceString(added.pos, added.pos + token.length) !== token) {
     return []
   }
-  const rest = text.slice(0, start) + text.slice(start + id.length)
-  const isSameItem = !isJoined && blockIdsOf(rest).length === 0 && taskOf(rest) !== undefined
-  if (isSameItem && itemIdOf(text) === added.id) {
+  const end = added.pos - from + token.length
+  const start = text.slice(0, added.pos - from).replace(/ $/, '').length
+  const rest = text.slice(0, start) + text.slice(end)
+  const isOnItsLine = !isJoined && blockIdsOf(rest).length === 0 && taskOf(rest) !== undefined
+  if (isOnItsLine && itemIdOf(text) === added.id) {
     return []
   }
-  const removal = { from: from + start, to: from + start + id.length }
+  const removal = { from: from + start, to: from + end }
   // The ID moves by itself, because replacing the text behind it would take that from the redo step.
-  return isSameItem ? [removal, { from: to, insert: id }] : [removal]
+  return isOnItsLine ? [removal, { from: to, insert: ` ${token}` }] : [removal]
 }
 
 /** Removes line breaks that an undo put inside a line, where the user never had them. */
 function withoutNewBreaks(
   doc: Text,
-  { range, text, allowed }: LineBeforeUndo,
+  { range, text, isWritten, seen }: LineBeforeUndo,
 ): readonly ChangeSpec[] {
   const now = doc.sliceString(range.from, range.to)
   const isOnlySpaceNew = now.replace(/\s/g, '') === text.replace(/\s/g, '')
-  return allowed && now.includes('\n') && isOnlySpaceNew && !allowed.includes(firstLine(now))
+  return isWritten && now.includes('\n') && isOnlySpaceNew && !seen.includes(firstLine(now))
     ? [{ ...range, insert: text }]
     : []
 }
 
-/** Separates a whole item from another list line that the undo put on the same line. */
-function withLineBreaks(
-  doc: Text,
-  { range, text, hasTextAbove, hasTextBelow }: LineBeforeUndo,
-): readonly ChangeSpec[] {
-  if (itemIdOf(text) === undefined || doc.sliceString(range.from, range.to) !== text) {
+/** Separates a whole line from another one that the undo put on the same line. */
+function withLineBreaks(doc: Text, before: LineBeforeUndo): readonly ChangeSpec[] {
+  const { range, text, isNextToRemoved } = before
+  const canBeSplit = itemIdOf(text) !== undefined || (isNextToRemoved && text.trim() !== '')
+  if (!canBeSplit || doc.sliceString(range.from, range.to) !== text) {
     return []
   }
   const line = doc.lineAt(range.from)
-  const isBrokenAbove = isListLine(doc.sliceString(line.from, range.from))
-  const isBrokenBelow = isListLine(doc.sliceString(range.to, line.to))
+  const isOtherLine = (piece: string): boolean =>
+    isListLine(piece) ||
+    (isNextToRemoved && !before.canGetOwnText && before.hasNewBreak && piece.trim() !== '')
+  const isBrokenAbove = isOtherLine(doc.sliceString(line.from, range.from))
+  const isBrokenBelow = isOtherLine(doc.sliceString(range.to, line.to))
   // The line break that is missing here can be on the other side, as a blank line.
-  const above = isBrokenBelow && hasTextAbove ? blankLine(doc, line.number - 1) : undefined
-  const below = isBrokenAbove && hasTextBelow ? blankLine(doc, line.number + 1) : undefined
+  const canBeAbove = before.hasNewBreak ? isBrokenAbove : isBrokenBelow
+  const canBeBelow = before.hasNewBreak ? isBrokenBelow : isBrokenAbove
+  const above = canBeAbove && before.hasTextAbove ? blankLine(doc, line.number - 1) : undefined
+  const below = canBeBelow && before.hasTextBelow ? blankLine(doc, line.number + 1) : undefined
   return [
     ...(above ? [{ from: above.from, to: line.from }] : []),
     ...(isBrokenAbove ? [{ from: range.from, insert: '\n' }] : []),
@@ -290,31 +274,28 @@ function blankLine(doc: Text, number: number): Range | undefined {
 /** Puts back what sync wrote, or at least the state, if the undo made a mix of a line. */
 function withWrittenText(
   doc: Text,
-  { range, text: old, allowed, isGone, isJoined, isSynced }: LineBeforeUndo,
+  { range, text: old, isWritten, seen, isGone, isJoined }: LineBeforeUndo,
 ): readonly ChangeSpec[] {
   const line = doc.lineAt(range.from)
-  if (!isSynced || isGone || range.to > line.to) {
+  if (isGone || range.to > line.to) {
     return []
   }
   // What the undo joined to the line stays: the next step decides about it.
   const from = isJoined ? range.from : line.from
   const text = doc.sliceString(from, isJoined ? range.to : line.to)
-  const repaired = rewrittenLine(text, old, allowed) ?? withValidState(text, old)
+  if (text === old || seen.includes(text)) {
+    return []
+  }
+  const repaired =
+    (isWritten && isSameItem(text, old) ? old : undefined) ?? withValidState(text, old)
   return repaired === undefined ? [] : lineChanges(from, text, repaired)
 }
 
-function rewrittenLine(
-  text: string,
-  old: string,
-  allowed: readonly string[] | undefined,
-): string | undefined {
-  if (!allowed || allowed.includes(text)) {
-    return undefined
-  }
-  // Another ID means that the line holds another item. The undo can also have brought back the ID of
-  // this one, or have added characters right after it.
+/** True if a mix of a line has no ID of another item. */
+function isSameItem(text: string, old: string): boolean {
+  // The undo can also have brought back the ID of this one, or added characters right after it.
   const [id = ''] = blockIdsOf(old)
-  return blockIdsOf(text).every((other) => id !== '' && other.startsWith(id)) ? old : undefined
+  return blockIdsOf(text).every((other) => id !== '' && other.startsWith(id))
 }
 
 /** The line with its old state, if its brackets no longer hold exactly one character. */
@@ -340,17 +321,20 @@ function withValidState(text: string, old: string): string | undefined {
 
 /** Removes what the undo put before or after a line that is whole otherwise, if that broke it. */
 function withoutPieces(doc: Text, line: LineBeforeUndo): readonly ChangeSpec[] {
+  const { text } = doc.lineAt(line.range.from)
   const pieces = piecesAround(doc, line)
+  if (!line.isNextToRemoved || line.canGetOwnText || line.hasNewBreak || line.seen.includes(text)) {
+    return []
+  }
   // An ID can be left without its item, but a whole task or another checklist ID must stay.
   const isOnlyPieces = pieces.every(({ from, to }) => !WHOLE_LINE.test(doc.sliceString(from, to)))
-  return line.isNeighbour && isOnlyPieces && isBroken(doc.lineAt(line.range.from).text, line.text)
-    ? pieces
-    : []
+  return isOnlyPieces && isBroken(text, line.text) ? pieces : []
 }
 
 function isBroken(text: string, old: string): boolean {
-  if (old.trim() === '') {
-    return text.trim() !== '' && taskOf(text) === undefined
+  if (!hasIdAtEnd(old)) {
+    // The user has never edited the line, so nothing on it is theirs.
+    return true
   }
   if (CHECKLIST_ID_LINE.test(old)) {
     return !CHECKLIST_ID_LINE.test(text)
@@ -358,10 +342,8 @@ function isBroken(text: string, old: string): boolean {
   const id = itemIdOf(old)
   return (
     taskOf(old) !== undefined &&
-    (taskOf(text) === undefined ||
-      itemIdOf(text) !== id ||
-      // Nothing belongs behind an ID, not even the space that is valid there.
-      (id !== undefined && text.startsWith(old)))
+    // Nothing belongs behind an ID, not even the space that is valid there.
+    (taskOf(text) === undefined || itemIdOf(text) !== id || text.startsWith(old))
   )
 }
 
@@ -377,14 +359,24 @@ function firstLine(text: string): string {
   return text.split('\n', 1)[0] ?? ''
 }
 
+/** True for a list line with more than its marker, which can also be a piece of a state. */
 function isListLine(text: string): boolean {
   const kind = classifyLines([text])[0]?.kind
-  return kind === 'task' || kind === 'list-item'
+  return (kind === 'task' || kind === 'list-item') && /\S\s+\S/.test(text)
 }
 
 /** True if a change is in the range or right next to it. */
 function isTouched({ from, to }: Range, { changes }: DocChange): boolean {
   return changes.touchesRange(Math.max(0, from - 1), Math.min(changes.length, to + 1)) !== false
+}
+
+/** True if a change inserted a line break in the range or right next to it. */
+function hasNewBreak({ changes, state: { doc } }: DocChange, { from, to }: Range): boolean {
+  let isFound = false
+  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    isFound ||= fromA <= to && toA >= from && doc.lineAt(fromB).number < doc.lineAt(toB).number
+  })
+  return isFound
 }
 
 /** True if a change removed the character at this position. */
@@ -403,6 +395,11 @@ function taskOf(text: string): Extract<ClassifiedLine, { kind: 'task' }> | undef
 
 function blockIdsOf(text: string): readonly string[] {
   return text.match(BLOCK_IDS) ?? []
+}
+
+/** True if the line ends with an item ID or is a checklist ID line. */
+export function hasIdAtEnd(line: string): boolean {
+  return itemIdOf(line) !== undefined || CHECKLIST_ID_LINE.test(line)
 }
 
 /** The item ID at the end of a line. */

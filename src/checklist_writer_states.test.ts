@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { itemLines } from './behind.js'
 import { parseNote } from './checklist_parser.js'
 import { applyDecision } from './checklist_writer.js'
-import { itemLines } from './state_writer.js'
 
 /** Write new states, and nothing else, to a note. */
 function setStates(markdown: string, states: Readonly<Record<string, string>>): string {
@@ -63,17 +63,5 @@ describe('a write of states', () => {
     const note = '- [x] A ^ci-a'
 
     expect(setStates(note, { 'ci-a': 'x' })).toBe(note)
-  })
-})
-
-describe('itemLines', () => {
-  it('lists items and mirrors with an ID in document order', () => {
-    const note = '- [ ] M ^ci-m\n\n- [x] A ^ci-a\n- [ ] No ID\n\n^ck-a\n\n- [ ] A ^ci-a'
-
-    expect(itemLines(parseNote(note)).map(({ id, line }) => [id, line])).toEqual([
-      ['ci-m', 0],
-      ['ci-a', 2],
-      ['ci-a', 7],
-    ])
   })
 })

@@ -167,6 +167,7 @@ function editorNote(state: EditorState): EditorNote | undefined {
   return info?.file
     ? {
         path: info.file.path,
+        file: info.file,
         isEditing: info instanceof MarkdownView && info.getMode() === 'source',
       }
     : undefined

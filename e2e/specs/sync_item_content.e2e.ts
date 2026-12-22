@@ -49,7 +49,7 @@ async function open(first: string, second?: string): Promise<void> {
 
 type Action =
   | { readonly kind: 'read' | 'undo' | 'redo' }
-  | { readonly kind: 'cursor-after'; readonly text: string }
+  | { readonly kind: 'cursor-after' | 'select'; readonly text: string }
   | { readonly kind: 'replace'; readonly old: string; readonly text: string }
 
 /** Do something in the open editor of a note, and return what it shows. */
@@ -78,6 +78,11 @@ async function inEditor(path: string, action: Action): Promise<EditorContent> {
       } else if (todo.kind === 'cursor-after') {
         editor.focus()
         editor.setCursor(editor.offsetToPos(positionOf(todo.text) + todo.text.length))
+      } else if (todo.kind === 'select') {
+        editor.focus()
+        const start = positionOf(todo.text)
+        const end = editor.offsetToPos(start + todo.text.length)
+        editor.setSelection(editor.offsetToPos(start), end)
       } else if (todo.kind === 'replace') {
         const start = positionOf(todo.old)
         const end = editor.offsetToPos(start + todo.old.length)
@@ -257,6 +262,25 @@ describe('sync item content while the user types', () => {
       /^- \[ \] Knife \^ci-knife1\n[ \t]+sharp\|\n- \[ \] Spoon/m,
     )
   })
+
+  it('keeps the ID on its item when Shift+Enter replaces a selection before it', async () => {
+    const before = LIST.replace('Knife', 'Knife big')
+    await inEditor(COPY_A, { kind: 'replace', old: 'Knife', text: 'Knife big' })
+    await waitForFile(COPY_B, before)
+    await inEditor(COPY_A, { kind: 'select', text: ' big' })
+    await browser.keys(['Shift', 'Enter'])
+    await type('sharp')
+
+    // Obsidian adds no indent here, so the text splits the list, and the other copy keeps all items.
+    const after = LIST.replace(KNIFE, `${KNIFE}sharp\n`)
+    expect((await inEditor(COPY_A, { kind: 'read' })).list).toBe(after)
+    await waitForFile(COPY_A, after)
+    expect(await fileList(COPY_B)).toBe(before)
+  })
+})
+
+describe('Undo after a sync of item content', () => {
+  beforeEach(startOver)
 
   it('does not bring back old text on undo after a write by sync', async () => {
     await open(COPY_A, COPY_B)

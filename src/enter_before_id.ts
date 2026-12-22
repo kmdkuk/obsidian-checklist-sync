@@ -28,8 +28,17 @@ interface BreakBeforeId {
   readonly lineEnd: number
 }
 
+/** Something that was replaced, in the old document. */
+interface OldRange {
+  readonly from: number
+  readonly to: number
+}
+
 /** What Shift+Enter inserts in a list item. */
 const BREAK_AND_INDENT = /^\n[ \t]*$/
+// Other whitespace, such as U+3000, is the user's text, as in the parser.
+const SPACES = /^[ \t]*$/
+const SPACES_AT_END = /[ \t]*$/
 
 /** Puts a line break that the user types right before an item ID behind that ID. */
 export const enterBeforeId: Extension = EditorState.transactionFilter.of(withBreakAfterId)
@@ -52,8 +61,17 @@ function withBreakAfterId(tr: Transaction): TransactionSpec | readonly Transacti
   )
   // A cursor in the inserted text moves with it.
   const moved = (pos: number): number => {
-    const around = breaks.find(({ from, to }) => pos >= from && pos <= to)
-    return around ? changes.mapPos(around.lineEnd, -1) + pos - around.from : changes.mapPos(pos, -1)
+    const index = breaks.findIndex(({ from, to }) => pos >= from && pos <= to)
+    const around = breaks[index]
+    if (!around) {
+      return changes.mapPos(pos, -1)
+    }
+    // Several cursors can be before the same ID. Their line breaks go behind it in order.
+    const textBefore = breaks
+      .slice(0, index)
+      .filter(({ lineEnd }) => lineEnd === around.lineEnd)
+      .reduce((length, { text }) => length + text.length, 0)
+    return changes.mapPos(around.lineEnd, -1) + textBefore + pos - around.from
   }
   const { ranges, mainIndex } = tr.newSelection
   const selection = EditorSelection.create(
@@ -78,7 +96,7 @@ function canBeTyped(tr: Transaction): boolean {
 function breaksBeforeId(tr: Transaction): readonly BreakBeforeId[] {
   const { doc } = tr.startState
   const isUserEvent = tr.annotation(Transaction.userEvent) !== undefined
-  const ranges: Array<{ readonly from: number; readonly to: number }> = []
+  const ranges: OldRange[] = []
   tr.changes.iterChangedRanges((from, to) => ranges.push({ from, to }))
   return ranges.flatMap(({ from: start, to }): BreakBeforeId[] => {
     const newStart = tr.changes.mapPos(start, -1)
@@ -89,8 +107,7 @@ function breaksBeforeId(tr: Transaction): readonly BreakBeforeId[] {
     const same = commonStart(old, inserted)
     const from = start + same
     const text = inserted.slice(same)
-    // Without a user event only what Shift+Enter does counts, as it could be another plugin.
-    if (!text.startsWith('\n') || !(isUserEvent || (from === to && BREAK_AND_INDENT.test(text)))) {
+    if (!text.startsWith('\n') || !(isUserEvent || isShiftEnter(tr, { from, to }, text))) {
       return []
     }
     const id = idBehind(doc, from, to)
@@ -110,6 +127,22 @@ function breaksBeforeId(tr: Transaction): readonly BreakBeforeId[] {
   })
 }
 
+/**
+ * True if a change without a user event does no more than Shift+Enter: it could be another plugin.
+ * Shift+Enter removes nothing but the selected text and a space behind it.
+ */
+function isShiftEnter({ startState }: Transaction, { from, to }: OldRange, text: string): boolean {
+  const removesOnlySelection =
+    from === to ||
+    startState.selection.ranges.some(
+      (range) =>
+        !range.empty &&
+        from >= range.from &&
+        SPACES.test(startState.sliceDoc(Math.min(to, range.to), to)),
+    )
+  return removesOnlySelection && BREAK_AND_INDENT.test(text)
+}
+
 /** The item ID if only whitespace is between it and the range, which starts in its text. */
 function idBehind(
   doc: Text,
@@ -119,14 +152,14 @@ function idBehind(
   const line = doc.lineAt(from)
   const match = ITEM_ID_AT_END.exec(line.text)
   const idStart = line.from + line.text.lastIndexOf('^')
-  const isRightBefore = to <= idStart && doc.sliceString(to, idStart).trim() === ''
+  const isRightBefore = to <= idStart && SPACES.test(doc.sliceString(to, idStart))
   if (!match || !isItemId(match[1] ?? '') || !isRightBefore) {
     return undefined
   }
   // The whole note, because the line can be in a code block.
   const task = classifyLines(doc.toString().split('\n'))[line.number - 1]
   const isInText = task?.kind === 'task' && doc.sliceString(line.from, from).includes(']')
-  const textEnd = line.from + line.text.slice(0, match.index).trimEnd().length
+  const textEnd = line.from + line.text.slice(0, match.index).replace(SPACES_AT_END, '').length
   return isInText ? { textEnd, lineEnd: line.to } : undefined
 }
 

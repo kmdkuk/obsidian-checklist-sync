@@ -114,10 +114,14 @@ export function mergeBody(
     return base && { body: base }
   }
   const { winner, ...rest } = merged
-  const { text, lines } = winner.content
+  const { content, own } = winner
   const known = base ?? linesSource(occurrences)
   return {
-    body: { text, lines: known && keepsLines(known, winner) ? known.lines : lines },
+    body: {
+      // A copy that was behind still has old text or lines where the user changed only the other.
+      text: base && content.text === own?.text ? base.text : content.text,
+      lines: known && keepsLines(known, winner) ? known.lines : content.lines,
+    },
     ...rest,
   }
 }
@@ -134,10 +138,7 @@ export function isBodyChanged(
 
 /** True if the user did not change the lines, so that those in `known` are the ones to keep. */
 function keepsLines(known: ItemContent, { content, place, own }: BodyOccurrence): boolean {
-  if (hasLinesOf(known, content, place)) {
-    return true
-  }
-  return place.kind === 'mirror' && own !== undefined && hasLinesOf(own, content, place)
+  return hasLinesOf(known, content, place) || (own !== undefined && hasLinesOf(own, content, place))
 }
 
 /**

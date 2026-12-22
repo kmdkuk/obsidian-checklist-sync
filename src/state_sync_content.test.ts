@@ -116,6 +116,16 @@ describe('StateSync with changed items', () => {
     expect(io.text('c.md')).toBe(copy(A, '- [x] B ^ci-b', C))
   })
 
+  it('keeps it too if the note with the edit syncs first', async () => {
+    const { io, sync } = await threeCopies(copy(A, B, C))
+    io.set('a.md', copy(A, C), 5)
+
+    await change(io, sync, 'b.md', copy(A, '- [x] B ^ci-b', C))
+
+    expect(io.text('a.md')).toBe(copy(A, '- [x] B ^ci-b', C))
+    expect(io.text('c.md')).toBe(copy(A, '- [x] B ^ci-b', C))
+  })
+
   it('removes an item that only a mirror edited', async () => {
     const { io, sync } = await synced({ 'a.md': copy(A, B), 'b.md': copy(A, B), 'c.md': `${B}\n` })
     io.set('c.md', '- [x] B ^ci-b\n', 5)

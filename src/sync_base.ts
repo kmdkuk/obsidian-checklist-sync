@@ -23,12 +23,6 @@ export interface BehindNote {
   readonly checklists: ReadonlyMap<string, BaseChecklist>
 }
 
-/** A checklist as in a note, where new items have no ID yet. */
-interface ChecklistStructure {
-  readonly preamble: readonly BodyLine[]
-  readonly items: ReadonlyArray<Partial<BaseItem> & Pick<BaseItem, 'depth'>>
-}
-
 /**
  * The base snapshot: what was last synced (see ADR 0002). Merges compare the notes with it. It is
  * only a cache: without it, merges use the newest copy.
@@ -76,34 +70,6 @@ export function baseToData(base: SyncBase): unknown {
       ]),
     ),
   }
-}
-
-/** Add or replace items. Returns the same base if there are none. */
-export function withItems(base: SyncBase, items: ReadonlyMap<string, ItemContent>): SyncBase {
-  return items.size === 0 ? base : { ...base, items: new Map([...base.items, ...items]) }
-}
-
-/**
- * Add or replace checklists. Items without an ID are left out. Returns the same base if there are
- * none.
- */
-export function withChecklists(
-  base: SyncBase,
-  checklists: ReadonlyMap<string, ChecklistStructure>,
-): SyncBase {
-  if (checklists.size === 0) {
-    return base
-  }
-  const added = Array.from(checklists, ([id, content]): [string, BaseChecklist] => [
-    id,
-    {
-      preamble: content.preamble,
-      items: content.items.flatMap((item) =>
-        item.id === undefined ? [] : [{ id: item.id, depth: item.depth }],
-      ),
-    },
-  ])
-  return { ...base, checklists: new Map([...base.checklists, ...added]) }
 }
 
 /**

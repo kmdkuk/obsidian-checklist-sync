@@ -4,7 +4,6 @@ import type { WriteTarget } from './checklist_writer.js'
 import {
   contentAt,
   type ItemBody,
-  sameBody,
   sameChecklist,
   sameItem,
   sameLines,
@@ -60,8 +59,9 @@ export function differentIds(
       ids.add(id)
     }
     const owner = itemOwner(id)
-    if (owner !== undefined && !(expected && sameBody(content, expected))) {
-      // The lines of an item can change the depth of the items below it.
+    if (owner !== undefined && !(expected && sameItem(content, expected))) {
+      // The lines of an item can change the depth of the items below it. Another copy may have
+      // removed the item, which this edit must win over.
       ids.add(owner)
     }
   }

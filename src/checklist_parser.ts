@@ -146,8 +146,8 @@ interface MarkedList {
 interface ParsedList {
   readonly copy: ChecklistCopy
   readonly mirrors: readonly Mirror[]
-  /** The list that is cut off the top of this one, if any. */
-  readonly splitOff: LineRange | undefined
+  /** The lists above with items that are cut off this one. */
+  readonly splitOff: readonly LineRange[]
   readonly problem: DiagnosticCode | undefined
 }
 
@@ -213,7 +213,7 @@ export function parseNote(markdown: string, options: ParseOptions = {}): ParseRe
   )
   // The items of a list with a broken checklist ID are not mirrors: they must not sync until the
   // user fixes the ID. The same goes for the part that is cut off a checklist.
-  const splitOff = parsedLists.flatMap((list) => list.splitOff ?? [])
+  const splitOff = parsedLists.flatMap((list) => list.splitOff)
   const outside = mirrorsOutside(classified, [
     ...lists.map((list) => list.range),
     ...brokenRanges,
@@ -307,17 +307,18 @@ function parseMarkedList(
   options: ParseOptions,
 ): ParsedList {
   const { copy, mirrors } = parseCopy(classified, list, options)
-  const above = nearestListBefore(lines, classified, list.range.start)
   const present = new Set([...copy.items, ...mirrors].map(({ id }) => id))
-  const isCutOff =
-    above !== undefined &&
-    parseList(classified, above).occurrences.some(
-      ({ id }) => id !== undefined && options.itemOwner?.(id) === list.id && !present.has(id),
+  const parts = listsBefore(lines, classified, list.range.start).flatMap((range) => {
+    const ids = parseList(classified, range).occurrences.flatMap(({ id }) =>
+      id !== undefined && options.itemOwner?.(id) === list.id ? [id] : [],
     )
+    return ids.length > 0 ? [{ range, ids }] : []
+  })
+  const isCutOff = parts.some(({ ids }) => ids.some((id) => !present.has(id)))
   return {
     copy,
     mirrors,
-    splitOff: isCutOff ? above : undefined,
+    splitOff: isCutOff ? parts.map(({ range }) => range) : [],
     problem: listProblem(copy, isCutOff, options),
   }
 }
@@ -339,26 +340,28 @@ function listProblem(
 }
 
 /**
- * The nearest list above a list with only blank lines and text between them. Not past a checklist
- * ID, because the list above that is another copy.
+ * The lists above a list with only blank lines and text between them, from the bottom up. Not past
+ * a checklist ID, because the list above that is another copy.
  */
-function nearestListBefore(
+function listsBefore(
   lines: readonly string[],
   classified: readonly ClassifiedLine[],
   start: number,
-): LineRange | undefined {
+): readonly LineRange[] {
+  const ranges: LineRange[] = []
   for (let i = start - 1; i >= 0; i--) {
     const kind = classified[i]?.kind
     if (kind === 'heading' || kind === 'ignored' || /^[ \t]*\^ck-/.test(lines[i] ?? '')) {
-      return undefined
+      break
     }
     // Indented text can also stand under a paragraph.
     const range = isListPart(classified[i]) ? listRangeEndingAt(classified, i + 1) : undefined
     if (range) {
-      return range
+      ranges.push(range)
+      i = range.start
     }
   }
-  return undefined
+  return ranges
 }
 
 function parseCopy(

@@ -10,6 +10,8 @@ import type { SeededRandom } from './random_fixture.js'
 /** What the test needs to know about an edit. */
 export interface RandomEdit {
   readonly text: string
+  /** Which copy of the note was edited. */
+  readonly copy?: number
   readonly name: string
 }
 
@@ -74,8 +76,8 @@ const LINE_EDITS: Readonly<Record<string, LineEdit>> = {
 }
 
 /**
- * Edit one line of a copy. The result still has a healthy copy with an item that has an ID, because
- * sync leaves other copies alone.
+ * Edit one line of one copy. The result still has a healthy copy with an item that has an ID,
+ * because sync leaves other copies alone.
  */
 export function randomCopyEdit(
   text: string,
@@ -83,23 +85,28 @@ export function randomCopyEdit(
   newText: NewText,
   options: ParseOptions,
 ): RandomEdit {
-  const lines = text.split('\n')
-  const [copy] = parseNote(text, options).checklists
+  const end = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(end)
+  const copies = parseNote(text, options).checklists
+  const index = random.below(copies.length)
+  const copy = copies[index]
   if (!copy) {
     throw new Error(`No copy to edit in ${text}`)
   }
-  const { start, end } = copy.listRange
+  const { listRange } = copy
   const taskLines = lines.flatMap((line, i) =>
-    i >= start && i < end && /^\s*(?:[-*+]|\d+[.)]) \[/.test(line) ? [i] : [],
+    i >= listRange.start && i < listRange.end && /^\s*(?:[-*+]|\d+[.)]) \[/.test(line) ? [i] : [],
   )
   const name = random.pick(Object.keys(LINE_EDITS))
-  const edited = LINE_EDITS[name]?.({ random, newText, lines, copy, taskLines }).join('\n') ?? text
+  const edited = LINE_EDITS[name]?.({ random, newText, lines, copy, taskLines }).join(end) ?? text
   const result = parseNote(edited, { ...options, requiresItemIds: true })
   // A heading in the list moves the items above it out of the checklist.
   const hasHeading = /^ {0,3}# t/m.test(edited)
-  return result.diagnostics.length === 0 && result.checklists.length === 1 && !hasHeading
-    ? { text: edited, name }
-    : { text, name: `no ${name}` }
+  return result.diagnostics.length === 0 &&
+    result.checklists.length === copies.length &&
+    !hasHeading
+    ? { text: edited, name, copy: index }
+    : { text, name: `no ${name}`, copy: index }
 }
 
 /** Change the state, the text or the lines of a mirror that is outside a copy. */

@@ -10,7 +10,7 @@ import { withState } from './state_edit_fixture.js'
 /** Stands in for an `EditorView`, which needs a DOM. */
 export class FakeView implements EditorHandle {
   state: EditorState
-  note: EditorNote
+  note: Omit<EditorNote, 'file'>
   /** The last transaction, if any. */
   last: Transaction | undefined
   private readonly editors: OpenEditors
@@ -96,15 +96,22 @@ export class FakeView implements EditorHandle {
     this.dispatch(this.state.update({ changes, scrollIntoView: true }))
   }
 
-  /** Undo the last edit by the user, and let the editors repair what that broke. */
-  async undo(): Promise<void> {
+  /**
+   * Undo the last edit by the user, and let the editors repair what that broke. Returns the text as
+   * CodeMirror left it, before the repair.
+   */
+  async undo(): Promise<string> {
     undo({ state: this.state, dispatch: (transaction) => this.dispatch(transaction) })
+    const plain = this.text
     await Promise.resolve()
+    return plain
   }
 
-  async redo(): Promise<void> {
+  async redo(): Promise<string> {
     redo({ state: this.state, dispatch: (transaction) => this.dispatch(transaction) })
+    const plain = this.text
     await Promise.resolve()
+    return plain
   }
 
   private enterSpec(newLine: string): { changes: ChangeSpec } {
@@ -126,12 +133,17 @@ export class Workspace {
   readonly edited: string[] = []
   readonly editors: OpenEditors
   private readonly views: FakeView[] = []
+  /** Stands in for Obsidian's `TFile`, which stays the same object when it gets a new path. */
+  private readonly files = new Map<string, object>()
   private readonly defaultText: string
 
   constructor(defaultText = '') {
     this.defaultText = defaultText
     this.editors = new OpenEditors(
-      (state) => this.views.find((view) => view.state === state)?.note,
+      (state) => {
+        const note = this.views.find((view) => view.state === state)?.note
+        return note && { ...note, file: this.fileAt(note.path) }
+      },
       (path) => this.edited.push(path),
     )
   }
@@ -141,6 +153,21 @@ export class Workspace {
     this.views.push(view)
     this.editors.opened(view)
     return view
+  }
+
+  /** Give a note another path. Obsidian reports that later, see `OpenEditors.noteMoved`. */
+  rename(path: string, newPath: string): void {
+    this.files.set(newPath, this.fileAt(path))
+    this.files.delete(path)
+    for (const view of this.views.filter(({ note }) => note.path === path)) {
+      view.note = { ...view.note, path: newPath }
+    }
+  }
+
+  private fileAt(path: string): object {
+    const file = this.files.get(path) ?? {}
+    this.files.set(path, file)
+    return file
   }
 
   /** Let sync write a state to a note. */

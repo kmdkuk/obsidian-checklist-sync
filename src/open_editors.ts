@@ -56,7 +56,7 @@ export class OpenEditors {
 
   /** An editor was created. */
   opened(view: EditorHandle): void {
-    this.entries.set(view, newEntry(this.noteOf(view.state)?.path))
+    this.entries.set(view, newEntry(this.noteOf(view.state)))
   }
 
   /** An editor was closed. */
@@ -127,7 +127,8 @@ export class OpenEditors {
   noteMoved(path: string, newPath?: string): void {
     for (const [view, entry] of this.entries) {
       if (entry.path === path) {
-        this.entries.set(view, newEntry(newPath))
+        const isDeleted = newPath === undefined
+        this.entries.set(view, isDeleted ? newEntry(undefined) : { ...entry, path: newPath })
       }
     }
   }

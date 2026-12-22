@@ -82,7 +82,7 @@ export class StateSync {
   /** The problems last shown for a note, so that the same ones are not shown again. */
   private readonly reported = new Map<string, string>()
 
-  /** Renamed and deleted notes since the running sync started, in order. */
+  /** Renamed and deleted notes since the running round started, in order. */
   private moves: NoteMove[] = []
   /** IDs given to new items by the running sync. The index may not know them yet. */
   private newIds = new Set<string>()
@@ -130,7 +130,7 @@ export class StateSync {
     this.updateBase(withMovedNote(this.currentBase, path, newPath))
   }
 
-  /** The path a note has now that had `path` when the running sync read it. */
+  /** The path a note has now that had `path` when the running round read it. */
   private currentPath(path: string): string | undefined {
     return this.moves.reduce<string | undefined>(
       (current, move) => (current === move.path ? move.newPath : current),
@@ -142,7 +142,6 @@ export class StateSync {
     const previous = this.tail
     const run = async (): Promise<void> => {
       await previous
-      this.moves = []
       this.newIds = new Set()
       try {
         await job()
@@ -172,6 +171,8 @@ export class StateSync {
 
   /** Returns the items that are in no checklist any more. */
   private async syncOnce(paths: readonly string[]): Promise<ReadonlySet<string>> {
+    // The notes are read again in every round, with the paths they have by then.
+    this.moves = []
     const itemOwner = itemOwnerIn(this.currentBase)
     const snapshots = await this.readSnapshots(paths, new Map())
     const read = await this.readAffected(await this.withNewIds(snapshots, itemOwner), itemOwner)

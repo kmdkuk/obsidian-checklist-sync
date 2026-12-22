@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NOT_BEHIND, skippedIds, withBehind, withMovedNote } from './behind.js'
+import { itemLines, NOT_BEHIND, skippedIds, withBehind, withMovedNote } from './behind.js'
 import { parseNote } from './checklist_parser.js'
 import { type BehindNote, EMPTY_BASE, type SyncBase } from './sync_base.js'
 
@@ -118,5 +118,17 @@ describe('withMovedNote', () => {
 
   it('returns the same base for a note without entries', () => {
     expect(withMovedNote(BASE, 'b.md', 'c.md')).toBe(BASE)
+  })
+})
+
+describe('itemLines', () => {
+  it('lists items and mirrors with an ID in document order', () => {
+    const note = '- [ ] M ^ci-m\n\n- [x] A ^ci-a\n- [ ] No ID\n\n^ck-a\n\n- [ ] A ^ci-a'
+
+    expect(itemLines(parseNote(note)).map(({ id, line }) => [id, line])).toEqual([
+      ['ci-m', 0],
+      ['ci-a', 2],
+      ['ci-a', 7],
+    ])
   })
 })

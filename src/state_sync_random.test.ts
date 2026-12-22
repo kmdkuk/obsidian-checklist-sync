@@ -1,200 +1,147 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type ItemContent, parseNote } from './checklist_parser.js'
-import { checklistOf, contentAt, MIRROR, sameChecklist, sameItem } from './content_equality.js'
-import { type RandomEdit, randomCopyEdit, randomMirrorEdit } from './random_edits_fixture.js'
-import { type SeededRandom, seededRandom } from './random_fixture.js'
-import type { StateSync } from './state_sync.js'
-import { type FakeIo, synced } from './state_sync_fixture.js'
-import { itemOwnerIn } from './sync_decision.js'
+import { checklistOf, contentAt, MIRROR, sameLines } from './content_equality.js'
+import { COPIES, OTHER_COPIES, type RandomVault, runHistories } from './random_vault_fixture.js'
+import type { ItemOwner } from './sync_decision.js'
 
 // Set these for a longer search, or to repeat a failure.
 const RUNS = Number(process.env['RANDOM_RUNS'] ?? 25)
 const FIRST_SEED = Number(process.env['RANDOM_SEED'] ?? 1)
-const STEPS = 12
 
-// Different formats, a mirror of another checklist and a task of its own in the copies.
-const NOTES = {
-  'a.md':
-    '# A\n\n- intro\n- [ ] A ^ci-a\n  - note\n  - [ ] B ^ci-b\n- [ ] C ^ci-c\n- [ ] D ^ci-d\n\n^ck-a\n',
-  'b.md':
-    '3. intro\n4. [ ] A ^ci-a\n    1. note\n    2. [ ] B ^ci-b\n       - [ ] M ^ci-m\n5. [ ] C ^ci-c\n6. [ ] D ^ci-d\n\n^ck-a\n',
-  'c.md':
-    '* intro\n* [ ] A ^ci-a\n\t* note\n\t* [ ] B ^ci-b\n* [ ] mine ^todo\n* [ ] C ^ci-c\n* [ ] D ^ci-d\n\n^ck-a',
-  'm.md': '- [ ] A ^ci-a\n  - note\n\n- [ ] M ^ci-m\n\ntext\n\n- [ ] C ^ci-c\n',
-  'o.md': '- [ ] M ^ci-m\n- [ ] N ^ci-n\n\n^ck-b\n',
-  'p.md': '1. [ ] M ^ci-m\n2. [ ] N ^ci-n\n\n^ck-b\n',
-}
-const COPIES = ['a.md', 'b.md', 'c.md']
-const OTHER_COPIES = ['o.md', 'p.md']
-const BROKEN_LINE = '- [ ] broken ^ci-bad_\n'
+const run = async (step: (vault: RandomVault) => Promise<void>): Promise<void> =>
+  runHistories({ runs: RUNS, firstSeed: FIRST_SEED }, step)
 
-/** One vault with its random history. */
-class RandomVault {
-  readonly steps: string[] = []
-  readonly random: SeededRandom
-  private readonly io: FakeIo
-  private readonly sync: StateSync
-  private clock = 1000
-  private texts = 0
-
-  constructor(random: SeededRandom, { io, sync }: { io: FakeIo; sync: StateSync }) {
-    this.random = random
-    this.io = io
-    this.sync = sync
-  }
-
-  text(path: string): string {
-    return this.io.text(path) ?? ''
-  }
-
-  /** Edit a note without syncing it. */
-  edit(path: string): RandomEdit {
-    const newText = (): string => `t${this.texts++}`
-    const itemOwner = itemOwnerIn(this.sync.base)
-    const edit = COPIES.includes(path)
-      ? randomCopyEdit(this.text(path), this.random, newText, { itemOwner })
-      : randomMirrorEdit(this.text(path), this.random, newText)
-    this.set(path, edit.text, edit.name)
-    return edit
-  }
-
-  set(path: string, text: string, name: string): void {
-    this.steps.push(`${name} in ${path}:\n${text}`)
-    this.io.set(path, text, this.clock++)
-  }
-
-  async syncNotes(paths: readonly string[]): Promise<void> {
-    await Promise.all(paths.map((path) => this.sync.noteChanged(path)))
-    this.steps.push(`synced ${paths.join(', ')}`)
-  }
-
-  failWrites(path: string, isFailing: boolean): void {
-    this.steps.push(`${isFailing ? 'start' : 'stop'} failing writes to ${path}`)
-    if (isFailing) {
-      this.io.failingWrites.add(path)
-    } else {
-      this.io.failingWrites.delete(path)
-    }
-  }
-
-  /** Every place in a note that is not what the base says. */
-  differences(path: string): readonly string[] {
-    const { base } = this.sync
-    const { checklists, mirrors, diagnostics } = parseNote(this.text(path), {
-      itemOwner: itemOwnerIn(base),
-    })
-    return [
-      ...diagnostics.map(({ code }) => `${path}: ${code}`),
-      ...checklists.flatMap((copy) => {
-        const known = base.checklists.get(copy.id)
-        return known && sameChecklist(checklistOf(copy), known) ? [] : [`${path}: ${copy.id}`]
-      }),
-      ...[
-        ...checklists.flatMap(({ items }) =>
-          items.map((item) => ({ item, place: { kind: 'item', depth: item.depth } as const })),
-        ),
-        ...mirrors.map((item) => ({ item, place: MIRROR })),
-      ].flatMap(({ item, place }) => {
-        const known = item.id === undefined ? item : base.items.get(item.id)
-        return known && sameItem(contentAt(item, place), contentAt(known, place))
-          ? []
-          : [`${path}: ${item.id}`]
-      }),
-    ]
-  }
-
-  /** What is not in sync, and what another sync still finds to do. */
-  async problems(): Promise<readonly string[]> {
-    const paths = Object.keys(NOTES)
-    const different = paths.flatMap((path) => this.differences(path))
-    this.io.writes.length = 0
-    this.io.saved.length = 0
-    await this.syncNotes(paths)
-    await this.sync.syncAll()
-    // Edits removed items, so the last sync may drop them from the base. That is no change.
-    const changed = this.io.saved.filter(({ checklists }) => checklists.size === 0)
-    const behind = Array.from(this.sync.base.behind.keys(), (path) => `${path} is behind`)
-    return [
-      ...different,
-      ...this.io.writes.map((path) => `${path} was written again`),
-      ...changed.map(() => 'the base lost its checklists'),
-      ...behind,
-    ]
-  }
-
-  /** The content of every item, by ID. */
-  baseItems(): ReadonlyArray<readonly [string, ItemContent]> {
-    return Array.from(this.sync.base.items)
-  }
-
-  /** The IDs of the items in a checklist. */
-  itemIds(checklistId = 'ck-a'): readonly string[] {
-    return this.sync.base.checklists.get(checklistId)?.items.map(({ id }) => id) ?? []
-  }
-
-  /** Move an item line from one note to the top of the list in another. */
-  moveItem(from: string, to: string, id: string): void {
-    const lines = this.text(from).split('\n')
-    const at = lines.findIndex((line) => line.endsWith(` ^${id}`))
-    const line = (lines[at] ?? '').trimStart()
-    this.set(from, lines.filter((_, i) => i !== at).join('\n'), `cut ${id}`)
-    const target = this.text(to).split('\n')
-    const top = target.findIndex((text) => text.includes('[') && text.includes(' ^ci-'))
-    target.splice(top, 0, line)
-    this.set(to, target.join('\n'), `paste ${id}`)
-  }
-}
-
-/** The vault in sync. `M` is in `o.md` first, or two checklists would claim it. */
-async function newVault(random: SeededRandom): Promise<RandomVault> {
-  const { io, sync } = await synced({ 'o.md': NOTES['o.md'] })
-  for (const [path, text] of Object.entries(NOTES)) {
-    io.set(path, text)
-  }
-  await sync.syncAll()
-  return new RandomVault(random, { io, sync })
-}
-
-/** Run many random histories. A failure shows the seed and the steps that led to it. */
-async function run(step: (vault: RandomVault) => Promise<void>): Promise<void> {
-  const history = async (seed: number): Promise<void> => {
-    const vault = await newVault(seededRandom(seed))
-    const next = async (left: number): Promise<void> => {
-      if (left > 0) {
-        await step(vault)
-        await next(left - 1)
-      }
-    }
-    try {
-      await next(STEPS)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw new Error(`Seed ${seed}: ${message}\n\n${vault.steps.join('\n\n')}`, { cause: error })
-    }
-  }
-  await Promise.all(Array.from({ length: RUNS }, (_, i) => history(FIRST_SEED + i)))
+/** What to read from a note. */
+interface View {
+  readonly itemOwner: ItemOwner
+  /** Only this copy, if the note has several. */
+  readonly copy?: number | undefined
+  readonly mirrorItems?: ReadonlyMap<string, ItemContent>
+  readonly hasDepths?: boolean
 }
 
 /**
  * The note as the user sees it: without IDs and without the format. A mirror without lines counts
  * as having those in `mirrorItems`, because sync adds them.
  */
-function visible(text: string, mirrorItems?: ReadonlyMap<string, ItemContent>): unknown {
-  const { checklists, mirrors } = parseNote(text)
+function visible(text: string, { itemOwner, copy, mirrorItems, hasDepths = true }: View): unknown {
+  const { checklists, mirrors } = parseNote(text, { itemOwner })
   const withLines = <T extends ItemContent & { readonly id?: string }>(item: T): T => {
     const known = item.lines.length === 0 && mirrorItems?.get(item.id ?? '')
     return known ? { ...item, lines: contentAt(known, MIRROR).lines } : item
   }
   return {
-    lists: checklists.map((copy) => ({
-      preamble: checklistOf(copy).preamble,
-      items: copy.items.map((item) => ({
-        depth: item.depth,
-        ...contentAt(withLines(item), { kind: 'item', depth: item.depth }),
+    lists: checklists
+      .filter((_, i) => copy === undefined || i === copy)
+      .map((list) => ({
+        preamble: checklistOf(list).preamble,
+        items: list.items.map((item) => ({
+          depth: hasDepths ? item.depth : undefined,
+          ...contentAt(item, { kind: 'item', depth: item.depth }),
+        })),
       })),
-    })),
     mirrors: mirrors.map((mirror) => contentAt(withLines(mirror), MIRROR)),
   }
+}
+
+/** An item of a copy, with its depth there. */
+type Listed = ItemContent & { readonly depth: number }
+
+/** The fields of an item that merge on their own. */
+const FIELDS = ['state', 'text', 'lines'] as const
+
+/** The items of one copy, by ID. */
+function contents(text: string, itemOwner: ItemOwner, copy = 0): ReadonlyMap<string, Listed> {
+  const items = parseNote(text, { itemOwner }).checklists[copy]?.items ?? []
+  return new Map(items.flatMap((item) => (item.id === undefined ? [] : [[item.id, item]])))
+}
+
+/** The fields that the user changed in a copy. The depth of an item limits those of its lines. */
+function changedFields(item: Listed, old: ItemContent): ReadonlySet<keyof ItemContent> {
+  const place = { kind: 'item', depth: item.depth } as const
+  const [now, before] = [contentAt(item, place), contentAt(old, place)]
+  return new Set(
+    FIELDS.filter((field) =>
+      field === 'lines' ? !sameLines(now.lines, before.lines) : now[field] !== before[field],
+    ),
+  )
+}
+
+/** The fields without the depths of the lines, which also depend on the items around them. */
+function plain(items: ReadonlyMap<string, ItemContent>): ReadonlyMap<string, unknown> {
+  return new Map(
+    Array.from(items, ([id, { state, text, lines }]) => [
+      id,
+      { state, text, lines: lines.map((line) => line.text) },
+    ]),
+  )
+}
+
+/** The versions of a list around the time that one copy of it was broken. */
+interface Versions {
+  /** What the copy was in step with before. */
+  readonly start: ReadonlyMap<string, ItemContent>
+  /** The copy after the user fixed it. That is the newest edit. */
+  readonly mine: ReadonlyMap<string, Listed>
+  readonly others: ReadonlyMap<string, Listed>
+  /** The content that sync knows of. */
+  readonly known: ReadonlyMap<string, ItemContent>
+}
+
+/** What all copies must become. `result` only says which ID the new items got. */
+function mergedItems(
+  { start, mine, others, known }: Versions,
+  result: ReadonlyMap<string, Listed>,
+): ReadonlyMap<string, ItemContent> {
+  const merged = (id: string): ItemContent | undefined => {
+    const [old, own, other] = [start.get(id), mine.get(id), others.get(id)]
+    if (!old) {
+      return own ?? other ?? result.get(id)
+    }
+    if (!own) {
+      return result.get(id)
+    }
+    const changed = changedFields(own, old)
+    if (!other) {
+      // The edit wins over a removal, unless sync knows that content from elsewhere.
+      const base = known.get(id)
+      const isEdited = changed.size > 0 && (!base || changedFields(own, base).size > 0)
+      return isEdited ? (result.get(id) ?? own) : result.get(id)
+    }
+    return {
+      state: changed.has('state') ? own.state : other.state,
+      text: changed.has('text') ? own.text : other.text,
+      lines: changed.has('lines') ? own.lines : other.lines,
+    }
+  }
+  const ids = new Set([...others.keys(), ...mine.keys(), ...result.keys()])
+  return new Map(
+    Array.from(ids).flatMap((id): Array<[string, ItemContent]> => {
+      const item = merged(id)
+      return item ? [[id, item]] : []
+    }),
+  )
+}
+
+/** Ways to make a copy one that sync cannot use. They return the same text if they cannot. */
+const BREAKS: ReadonlyArray<(text: string) => string> = [
+  (text) => text.replace('\n\n^ck-a', '\n- [ ] broken ^ci-bad_\n\n^ck-a'),
+  (text) => `\`\`\`\n${text}`,
+  (text) => splitBefore(text, 1),
+  (text) => splitBefore(splitBefore(text, 1), 2),
+]
+
+/** Put text above the item with this index, at the top level. */
+function splitBefore(text: string, index: number): string {
+  const lines = text.split('\n')
+  const items = lines.flatMap((line, i) => (/^\S+ \[.\] .*\^ci-/u.test(line) ? [i] : []))
+  const at = items[index]
+  return at === undefined ? text : lines.toSpliced(at, 0, '', `split ${index}`, '').join('\n')
+}
+
+/** The items with an ID of the user. */
+function localItems(text: string): readonly string[] {
+  return text.match(/\[.\] .*\^todo$/gmu) ?? []
 }
 
 /** IDs of the tasks in a text. */
@@ -214,35 +161,63 @@ describe('StateSync with random edits', () => {
   it('keeps a change of one note as it is, and gives it to every other note', async () => {
     await run(async (vault) => {
       const path = vault.random.pick([...COPIES, 'm.md'])
-      // Only `M` is a mirror in a copy. In `m.md` every item is one.
-      const mirrorItems = new Map(
-        vault.baseItems().filter(([id]) => path === 'm.md' || id === 'ci-m'),
+      const mirrorItems = new Map(vault.baseItems())
+      const itemOwner = vault.itemOwner()
+      const { text, copy } = vault.edit(path)
+      // Lines that sync adds to a mirror in a copy can move the items nested under it.
+      const hasDepths = !parseNote(text, { itemOwner }).mirrors.some(
+        ({ id, checklistId, lines }) =>
+          checklistId !== undefined &&
+          lines.length === 0 &&
+          (mirrorItems.get(id)?.lines.length ?? 0) > 0,
       )
-      const { text } = vault.edit(path)
 
       await vault.syncNotes([path])
 
-      expect(visible(vault.text(path))).toEqual(visible(text, mirrorItems))
+      const itemOwnerNow = vault.itemOwner()
+      expect(visible(vault.text(path), { itemOwner: itemOwnerNow, copy, hasDepths })).toEqual(
+        visible(text, { itemOwner, copy, mirrorItems, hasDepths }),
+      )
       expect(await vault.problems()).toEqual([])
     })
   })
 
-  it('brings notes together that changed at the same time, and loses no item', async () => {
+  it('brings notes together that changed at the same time, and loses nothing', async () => {
     await run(async (vault) => {
+      const itemOwner = vault.itemOwner()
+      const old = new Map(vault.baseItems())
       const before = vault.itemIds()
       const paths = [...COPIES, 'm.md'].filter(() => vault.random.below(3) > 0)
-      const edited = paths.map((path) => vault.edit(path).text)
+      vault.isClockStopped = vault.random.below(3) === 0
+      const edited = paths.map((path) => ({ path, ...vault.edit(path) }))
+      vault.isClockStopped = false
+      const copies = edited.filter(({ path }) => path !== 'm.md')
       const isKept = (id: string): boolean =>
-        paths.every((path, i) => path === 'm.md' || idsIn(edited[i] ?? '').has(id))
+        copies.every(({ text, copy = 0 }) => contents(text, itemOwner, copy).has(id))
+      // An edit wins over a removal in another copy.
+      const changed = copies.flatMap(({ text, copy = 0 }) =>
+        Array.from(contents(text, itemOwner, copy))
+          .filter(([id, content]) => {
+            const known = old.get(id)
+            return known && before.includes(id) && changedFields(content, known).size > 0
+          })
+          .map(([id]) => id),
+      )
 
       await vault.syncNotes(paths)
 
-      expect(vault.itemIds()).toEqual(expect.arrayContaining(before.filter(isKept)))
-      for (const text of edited.flatMap((note) => note.match(/\[ \] t\d+$/gm) ?? [])) {
+      expect(vault.itemIds()).toEqual(
+        expect.arrayContaining([...before.filter(isKept), ...changed]),
+      )
+      for (const text of edited.flatMap((note) => note.text.match(/\[ \] t\d+$/gm) ?? [])) {
         // A new item is in every copy.
         for (const path of COPIES) {
           expect(vault.text(path)).toContain(text)
         }
+      }
+      for (const { path, text } of edited) {
+        // An item with an ID of the user is only in its own copy.
+        expect(localItems(vault.text(path))).toEqual(localItems(text))
       }
       expect(await vault.problems()).toEqual([])
     })
@@ -278,27 +253,51 @@ describe('StateSync with random edits', () => {
     })
   })
 
-  it('rolls nothing back when a copy that was broken is fixed', async () => {
+  it('merges a copy that was broken for a while field by field', async () => {
     await run(async (vault) => {
       const [broken, other] = vault.random.pick([
         ['a.md', 'b.md'],
         ['b.md', 'c.md'],
         ['c.md', 'a.md'],
       ] as const)
-      const healthy = vault.text(broken)
-      vault.set(broken, healthy.replace('\n\n^ck-a', `\n${BROKEN_LINE}\n^ck-a`), 'break')
+      const breakNote = vault.random.pick(BREAKS)
+      const itemOwner = vault.itemOwner()
+      const listed = contents(vault.text(broken), itemOwner)
+      const start = new Map(vault.baseItems().filter(([id]) => listed.has(id)))
+      const isEditedEarly = vault.random.below(2) === 0
+      const early = isEditedEarly ? vault.edit(broken).text : vault.text(broken)
+      const text = breakNote(early)
+      if (text === early) {
+        await vault.syncNotes([broken])
+        return
+      }
+      vault.set(broken, text, 'break')
       await vault.syncNotes([broken])
       vault.edit(other)
       await vault.syncNotes([other])
       vault.edit(other)
       await vault.syncNotes([other])
-      const expected = visible(vault.text(other))
-      expect(vault.text(broken)).toContain(BROKEN_LINE)
+      // No part with an item of the checklist syncs while there is one above the split. When all of
+      // those are gone elsewhere, the rest is a healthy copy, and joining the list is a change.
+      const owned = vault.itemIds()
+      const hasOwned = (part: string): boolean => owned.some((id) => idsIn(part).has(id))
+      const parts = text.split(/(?=^split )/m)
+      const isHealed = parts.length > 1 && !parts.slice(0, -1).some(hasOwned)
+      const left = vault.text(broken)
+      expect(isHealed ? [] : parts.filter(hasOwned).filter((part) => !left.includes(part))).toEqual(
+        [],
+      )
+      const others = contents(vault.text(other), vault.itemOwner())
+      const known = new Map(vault.baseItems())
 
-      vault.set(broken, vault.text(broken).replace(BROKEN_LINE, ''), 'fix')
+      const fixed = vault.random.below(2) === 0 ? vault.edit(broken, early).text : early
+      vault.set(broken, fixed, 'fix')
+      const mine = contents(fixed, itemOwner)
       await vault.syncNotes([broken])
 
-      expect(visible(vault.text(other))).toEqual(expected)
+      const result = contents(vault.text(other), vault.itemOwner())
+      const expected = isHealed ? result : mergedItems({ start, mine, others, known }, result)
+      expect(plain(result)).toEqual(plain(expected))
       expect(await vault.problems()).toEqual([])
     })
   })
@@ -315,12 +314,12 @@ describe('StateSync with random edits', () => {
       await vault.syncNotes([other])
       vault.edit(other)
       await vault.syncNotes([other])
-      const expected = visible(vault.text(other))
+      const expected = visible(vault.text(other), { itemOwner: vault.itemOwner() })
       vault.failWrites(failing, false)
 
       await vault.syncNotes([failing])
 
-      expect(visible(vault.text(other))).toEqual(expected)
+      expect(visible(vault.text(other), { itemOwner: vault.itemOwner() })).toEqual(expected)
       expect(await vault.problems()).toEqual([])
     })
   })

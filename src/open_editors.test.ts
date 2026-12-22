@@ -100,6 +100,46 @@ describe('OpenEditors', () => {
     expect(workspace.lineTimes('b.md')).toEqual(new Map())
   })
 
+  it('keeps what it knows about a note that is renamed', async () => {
+    const view = workspace.open()
+    view.replace('A', 'Apple')
+    workspace.editors.write('a.md', (text) => text.replace('Apple', 'Pear'))
+    view.setState(1, 'x')
+    const { lineTimes, editedAt } = workspace.editors.read('a.md') ?? {}
+
+    workspace.rename('a.md', 'b.md')
+    workspace.editors.noteMoved('a.md', 'b.md')
+
+    expect(workspace.editors.read('b.md')).toMatchObject({ lineTimes, editedAt })
+    await view.undo()
+    await view.undo()
+    expect(view.text).toBe(NOTE.replace('A', 'Pear'))
+  })
+
+  it('keeps it also if the note is edited before Obsidian reports the rename', async () => {
+    const view = workspace.open()
+    view.replace('A', 'Apple')
+    workspace.editors.write('a.md', (text) => text.replace('Apple', 'Pear'))
+
+    workspace.rename('a.md', 'b.md')
+    view.setState(1, 'x')
+    workspace.editors.noteMoved('a.md', 'b.md')
+
+    expect(workspace.edited).toEqual(['a.md', 'b.md'])
+    await view.undo()
+    await view.undo()
+    expect(view.text).toBe(NOTE.replace('A', 'Pear'))
+  })
+
+  it('forgets what it knows about a note that is deleted', () => {
+    const view = workspace.open()
+    view.setState(1, 'x')
+
+    workspace.editors.noteMoved('a.md')
+
+    expect(workspace.editors.read('a.md')?.editedAt).toBeUndefined()
+  })
+
   it('writes to every pane of a note without reporting it', () => {
     const first = workspace.open()
     const second = workspace.open()

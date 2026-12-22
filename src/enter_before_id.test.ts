@@ -110,6 +110,37 @@ describe('Enter before an item ID', () => {
     ])
   })
 
+  it('keeps several cursors on one line apart', () => {
+    const line = '- [ ] A   ^ci-aaaaaa'
+    const state = EditorState.create({
+      doc: line,
+      selection: EditorSelection.create([EditorSelection.cursor(7), EditorSelection.cursor(9)]),
+      extensions: [enterBeforeId, EditorState.allowMultipleSelections.of(true)],
+    })
+    const tr = state.update(state.replaceSelection('\n- '), { userEvent: 'input.type' })
+
+    expect(tr.newDoc.toString()).toBe(`${line}\n- \n- `)
+    expect(tr.newSelection.ranges.map(({ head }) => head)).toEqual([
+      line.length + 3,
+      line.length + 6,
+    ])
+  })
+
+  it('takes only spaces and tabs for whitespace', () => {
+    const wide = '\u3000'
+    const selected = filtered(`- [ ] A${wide} ^ci-aaaaaa`, {
+      changes: { from: 6, to: 8, insert: '\n' },
+      userEvent: 'input',
+    })
+    expect(selected.newDoc.toString()).toBe('- [ ]  ^ci-aaaaaa\n')
+
+    const before = filtered(`- [ ] A${wide} ^ci-aaaaaa`, {
+      changes: { from: 7, insert: '\n' },
+      userEvent: 'input.type',
+    })
+    expect(before.newDoc.toString()).toBe(`- [ ] A\n${wide} ^ci-aaaaaa`)
+  })
+
   it('keeps the annotations, the effects and the scrolling', () => {
     const annotation = Annotation.define<number>()
     const effect = StateEffect.define<number>()
@@ -136,6 +167,17 @@ describe('Shift+Enter before an item ID', () => {
     view.type('note')
 
     expect(view.textWithCursor).toBe(`- [ ] Buy ^ci-aaaaaa\n      note|${NEXT}`)
+  })
+
+  it.each([14, 15])('removes the selected text up to position %i, but not the ID', (to) => {
+    const state = EditorState.create({
+      doc: '- [ ] Buy milk ^ci-aaaaaa',
+      selection: { anchor: 9, head: 14 },
+      extensions: enterBeforeId,
+    })
+    const tr = state.update({ changes: { from: 9, to, insert: '\n      ' } })
+
+    expect(tr.newDoc.toString()).toBe('- [ ] Buy ^ci-aaaaaa\n      ')
   })
 
   it('moves nothing but a line break and the indent if there is no user event', () => {
