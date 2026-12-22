@@ -73,6 +73,9 @@ updates `CHANGELOG.md`.
 - If the upload fails, use "Re-run failed jobs" (the `release` job only); it is safe to retry.
   "Re-run all jobs" runs tagpr again too: it recovers the existing tag while the release is still a
   draft, but fails once the release is published.
+- Release notes are grouped by PR label (`.github/release.yml`): `enhancement` is Features, `bug` is
+  Bug Fixes and the rest is Other Changes. Add the label when you open the PR; before merging the
+  release PR, check that no `feat` or `fix` PR is missing one.
 - Required repository setting: Settings > Actions > General > "Allow GitHub Actions to create and
   approve pull requests".
 
