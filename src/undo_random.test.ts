@@ -60,6 +60,24 @@ const EDITS: Readonly<Record<string, (line: EditedLine) => void>> = {
     user(() => view.type((end > start ? ' ' : '') + word.slice(0, -1)))
     user(() => view.type(word.slice(-1)))
   },
+  // One undo step: typing that goes on over a line break, or a paste.
+  'type on': ({ view, start, end, marker, word, user }) => {
+    if (end > start) {
+      cursorAt(view, end)
+      user(() => view.type(` ${word}`))
+      user(() => view.enter(marker))
+      user(() => view.type(`${word.slice(0, -1)}5.`))
+    }
+  },
+  'paste and delete': ({ view, end, to, marker, word, user }) => {
+    // Behind an ID it would be the user who breaks the item.
+    if (end === to) {
+      const insert = ` ${word}\n${marker}${word.slice(0, -1)}5.`
+      user(() => view.edit({ from: to, insert }, 'input.paste'))
+      vi.advanceTimersByTime(5000)
+      user(() => view.edit({ from: to, to: to + insert.length }, 'delete'))
+    }
+  },
   'replace text': ({ view, start, end, word, user }) => {
     user(() => view.edit({ from: start, to: end, insert: word }, 'input.type'))
   },
@@ -106,16 +124,14 @@ class Session {
   private path = 'a.md'
   /** The ID on the line that was changed last. Most trouble comes from changing it again. */
   private lastId = ITEMS[0] ?? ''
+  /** The line above the one that sync removed last. */
+  private lineAboveRemoved: string | undefined
   private count = 100
 
   constructor(random: SeededRandom, panes: number) {
     this.random = random
     this.view = this.workspace.open()
     this.views = [this.view, ...Array.from({ length: panes - 1 }, () => this.workspace.open())]
-  }
-
-  get isDone(): boolean {
-    return this.checks.hasKnownMix
   }
 
   /** Returns what went wrong. */
@@ -162,7 +178,12 @@ class Session {
   private edit(name: string): void {
     const { view, random } = this
     const { doc } = view.state
-    const last = view.text.split('\n').findIndex((line) => line.endsWith(this.lastId))
+    const lines = view.text.split('\n')
+    const above = lines.findIndex((line) => line !== '' && line === this.lineAboveRemoved)
+    const last =
+      above !== -1 && random.below(2) === 0
+        ? above
+        : lines.findIndex((line) => line.endsWith(this.lastId))
     const isAgain = last !== -1 && random.below(3) === 0
     const line = doc.line(isAgain ? last + 1 : 1 + random.below(doc.lines))
     const { from, to, text, number } = line
@@ -206,6 +227,7 @@ class Session {
     } else if (name === 'sync adds') {
       lines.splice(line, 0, this.withNewId(`- [ ] ${this.newText('s')}`))
     } else {
+      this.lineAboveRemoved = lines[line - 1]
       lines.splice(line, 1)
     }
     return lines.join('\n')
@@ -227,7 +249,7 @@ function cursorAt(view: FakeView, anchor: number): void {
 async function runSession(seed: number, panes: number): Promise<void> {
   const session = new Session(seededRandom(seed), panes)
   const next = async (left: number): Promise<void> => {
-    if (left === 0 || session.isDone) {
+    if (left === 0) {
       return
     }
     const problems = await session.step()

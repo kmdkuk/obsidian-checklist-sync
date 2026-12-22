@@ -166,12 +166,17 @@ export function repairChanges(doc: Text, before: readonly LineBeforeUndo[]): Cha
     for (const i of before.keys()) {
       const line = movedBeforeUndo(before.slice(i, i + 1), { changes })[0]
       const current = changes.apply(doc)
-      if (line) {
+      if (line && !isAsSeen(current, line)) {
         changes = changes.compose(ChangeSet.of([...repair(current, line)], current.length))
       }
     }
   }
   return changes
+}
+
+/** True if the line reads as the user had it before, so that it needs no repair. */
+function isAsSeen(doc: Text, { range, seen, isGone }: LineBeforeUndo): boolean {
+  return !isGone && seen.includes(doc.lineAt(range.from).text)
 }
 
 /** Removes what sync had written into a line that the undo removed. */
@@ -204,7 +209,11 @@ function piecesAround(doc: Text, { range, text, isGone }: LineBeforeUndo): reado
  */
 function withIdInPlace(doc: Text, line: LineBeforeUndo): readonly ChangeSpec[] {
   const { added, isJoined } = line
-  if (!added || isWholeLine(doc, line)) {
+  // Next to another whole line, the ID is where it belongs: `withLineBreaks` separates them.
+  const isNextToLine = piecesAround(doc, line).some(({ from, to }) =>
+    isListLine(doc.sliceString(from, to)),
+  )
+  if (!added || isWholeLine(doc, line) || isNextToLine) {
     return []
   }
   const { from, to, text } = doc.lineAt(added.pos)
@@ -323,12 +332,24 @@ function withValidState(text: string, old: string): string | undefined {
 function withoutPieces(doc: Text, line: LineBeforeUndo): readonly ChangeSpec[] {
   const { text } = doc.lineAt(line.range.from)
   const pieces = piecesAround(doc, line)
-  if (!line.isNextToRemoved || line.canGetOwnText || line.hasNewBreak || line.seen.includes(text)) {
+  if (!line.isNextToRemoved || line.canGetOwnText || line.hasNewBreak) {
     return []
   }
   // An ID can be left without its item, but a whole task or another checklist ID must stay.
-  const isOnlyPieces = pieces.every(({ from, to }) => !WHOLE_LINE.test(doc.sliceString(from, to)))
-  return isOnlyPieces && isBroken(text, line.text) ? pieces : []
+  const isPiece = ({ from, to }: Range): boolean => !WHOLE_LINE.test(doc.sliceString(from, to))
+  if (pieces.length > 0) {
+    return pieces.every(isPiece) && isBroken(text, line.text) ? pieces : []
+  }
+  // If the undo also changed the text of the item, what is behind its ID is still no part of it.
+  const { from, to } = line.range
+  const behind = { from: to, to: doc.lineAt(from).to }
+  const id = itemIdOf(line.text)
+  const hasPieceBehind =
+    !line.isGone &&
+    id !== undefined &&
+    itemIdOf(doc.sliceString(from, to)) === id &&
+    behind.from < behind.to
+  return hasPieceBehind && isPiece(behind) ? [behind] : []
 }
 
 function isBroken(text: string, old: string): boolean {

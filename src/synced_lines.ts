@@ -72,6 +72,7 @@ export function withWrittenLines(
   const { doc } = change.state
   const byStart = new Map(known.map((line) => [line.pos, line]))
   const back = change.changes.invertedDesc
+  const inserted = insertedLineStarts(change)
   // Lines of an earlier write can be gone after a later one.
   for (const number of lines.filter((line) => line < doc.lines)) {
     const { from: pos, text } = doc.line(number + 1)
@@ -80,7 +81,15 @@ export function withWrittenLines(
       (side) => change.startState.doc.lineAt(back.mapPos(pos, side)).text,
     )
     if (oldText !== undefined && oldText !== text && other !== text) {
-      byStart.set(pos, writtenLine(byStart.get(pos), { pos, oldText, text }))
+      const line = writtenLine(byStart.get(pos), { pos, oldText, text })
+      // A new line can take the place of one that sync removed.
+      const isNextToRemoved =
+        line.isNextToRemoved ||
+        (inserted.has(pos) &&
+          lineStartsAround(doc, doc.line(number + 1)).some(
+            (start) => byStart.get(start)?.isNextToRemoved === true,
+          ))
+      byStart.set(pos, { ...line, isNextToRemoved })
     }
   }
   const starts = Array.from(lineStartsNextToRemoved(change))
@@ -122,11 +131,26 @@ export function withInheritedNeighbours(
   return withNeighbours(lines, starts, touched)
 }
 
+/**
+ * The lines before an undo or redo that removes some of them. Pieces of what sync removed next to
+ * those can now end up on the lines around them.
+ */
+export function withNeighboursOfGone(
+  lines: readonly SyncedLine[],
+  gone: readonly SyncedLine[],
+  { doc, touched }: { readonly doc: Text; readonly touched: readonly LineStart[] },
+): readonly SyncedLine[] {
+  const starts = gone
+    .filter(({ isNextToRemoved }) => isNextToRemoved)
+    .flatMap(({ pos }) => lineStartsAround(doc, doc.lineAt(pos)))
+  return withNeighbours(lines, starts, touched)
+}
+
 /** The lines of `gone`, by item ID, that an edit or undo brought back. */
 export function returnedLines(
   gone: ReadonlyMap<string, SyncedLine>,
   known: readonly SyncedLine[],
-  { changes, state: { doc } }: DocChange,
+  { changes, state: { doc }, isRepair = false }: DocChange & { readonly isRepair?: boolean },
 ): readonly SyncedLine[] {
   const found = new Map<number, SyncedLine>()
   if (gone.size > 0) {
@@ -134,7 +158,8 @@ export function returnedLines(
       for (let { number } = doc.lineAt(from); number <= doc.lineAt(to).number; number++) {
         const { from: pos, to: end, text } = doc.line(number)
         const line = gone.get(itemIdOf(text) ?? '')
-        const isInserted = from <= pos && end <= to
+        // A repair only puts a line break before a line that the undo has brought back.
+        const isInserted = from <= pos && (isRepair ? pos <= to : end <= to)
         if (line && isInserted && !known.some((other) => other.pos === pos)) {
           found.set(pos, { ...line, pos })
         }
@@ -156,6 +181,17 @@ function writtenLine(
   const addedId = known?.addedId
   const line = { pos, written: text, seen: [], isNextToRemoved, canGetOwnText }
   return addedId === undefined ? line : { ...line, addedId }
+}
+
+/** The lines in each place where a change added line breaks. */
+function insertedLineStarts({ changes, startState, state }: DocChange): ReadonlySet<number> {
+  const starts = new Set<number>()
+  changes.iterChangedRanges((fromA, toA, from, to) => {
+    if (breaksIn(state.doc, from, to) > breaksIn(startState.doc, fromA, toA)) {
+      lineStartsAround(state.doc, { from, to }).forEach((start) => starts.add(start))
+    }
+  })
+  return starts
 }
 
 /** The lines above and below each place where a change removed line breaks. */
@@ -184,9 +220,13 @@ export function editedSyncedLines(lines: readonly SyncedLine[], change: DocChang
   return keptAndGone(lines, (line) => {
     const pos = movedLineStart(line.pos, change)
     const { text } = change.startState.doc.lineAt(line.pos)
-    return pos === undefined
-      ? undefined
-      : { ...(change.state.doc.lineAt(pos).text === text ? line : withSeen(line, text)), pos }
+    if (pos === undefined) {
+      return undefined
+    }
+    // From now on an undo can bring back what the user wrote here.
+    return change.state.doc.lineAt(pos).text === text
+      ? { ...line, pos }
+      : { ...withSeen(line, text), pos, canGetOwnText: true }
   })
 }
 

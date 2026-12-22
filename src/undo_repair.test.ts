@@ -1,6 +1,6 @@
 import { EditorState } from '@codemirror/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type FakeView, Workspace } from './open_editors_fixture.js'
+import { insertAt, Note } from './undo_note_fixture.js'
 import { repairChanges } from './undo_repair.js'
 
 const A = '- [ ] A ^ci-aaaaaa'
@@ -8,67 +8,6 @@ const C = '- [ ] C ^ci-cccccc'
 const END = '\n\n^ck-one\n'
 const MILK = '- [ ] Milk'
 const MILK_WITH_ID = `${MILK} ^ci-milk01`
-
-/** A note open in one or two panes, which Obsidian keeps the same. */
-class Note {
-  readonly view: FakeView
-  private readonly workspace: Workspace
-  private readonly other: FakeView | undefined
-
-  constructor(text: string, panes: number) {
-    this.workspace = new Workspace(text)
-    this.view = this.workspace.open()
-    this.other = panes === 2 ? this.workspace.open() : undefined
-  }
-
-  /** The text, which is the same in every pane. */
-  get text(): string {
-    if (this.other && this.other.text !== this.view.text) {
-      throw new Error(`The panes differ:\n${this.view.text}\n---\n${this.other.text}`)
-    }
-    return this.view.text
-  }
-
-  /** An edit by the user, long enough after the one before to be an undo step of its own. */
-  user(edit: (view: FakeView) => void): void {
-    vi.advanceTimersByTime(5000)
-    edit(this.view)
-    this.copy()
-  }
-
-  /** Let sync replace a part of the note. */
-  sync(old: string, text: string): void {
-    this.workspace.editors.write('a.md', (note) => {
-      if (!note.includes(old)) {
-        throw new Error(`"${old}" is not in the note:\n${note}`)
-      }
-      return note.replace(old, () => text)
-    })
-  }
-
-  async undo(): Promise<string> {
-    await this.view.undo()
-    this.copy()
-    return this.text
-  }
-
-  async redo(): Promise<string> {
-    await this.view.redo()
-    this.copy()
-    return this.text
-  }
-
-  /** What Obsidian does about 10 ms after a change in one pane. */
-  private copy(): void {
-    if (this.other && this.other.text !== this.view.text) {
-      this.other.edit({ from: 0, to: this.other.text.length, insert: this.view.text }, 'set')
-    }
-  }
-}
-
-function insertAt(pos: number, insert: string): (view: FakeView) => void {
-  return (view) => void view.edit({ from: pos, insert }, 'input.type')
-}
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 10_000 })
@@ -311,6 +250,132 @@ describe.each([1, 2])('undo after a write by sync, with the note in %i pane(s)',
     expect(await note.undo()).toBe(`- typed\n${A}\n- end${END}`)
   })
 
+  it('keeps a line next to a removed one whole when typing comes back', async () => {
+    const note = new Note(`- intro\n${A}\n${C}${END}`, panes)
+    note.sync(`${A}\n`, '')
+    const typed = `- intro world\n- next\n${C}${END}`
+    note.user((view) => {
+      insertAt('- intro'.length, ' world')(view)
+      insertAt('- intro world'.length, '\n- next')(view)
+    })
+
+    expect(await note.undo()).toBe(`- intro\n${C}${END}`)
+    expect(await note.redo()).toBe(typed)
+  })
+
+  it('keeps a line next to a removed one whole when a deletion is undone', async () => {
+    const note = new Note(`Hello\n${A}\n${C}${END}`, panes)
+    note.sync(`${A}\n`, '')
+    const added = ' world\nNext line'
+    note.user(insertAt('Hello'.length, added))
+    note.user((view) => view.replace(added, ''))
+
+    expect(await note.undo()).toBe(`Hello${added}\n${C}${END}`)
+    expect(await note.undo()).toBe(`Hello\n${C}${END}`)
+    expect(await note.redo()).toBe(`Hello${added}\n${C}${END}`)
+  })
+
+  it('leaves an added ID where the user had it in the line', async () => {
+    const note = new Note(`${MILK}\n${C}${END}`, panes)
+    note.sync(MILK, MILK_WITH_ID)
+    note.user(insertAt(MILK_WITH_ID.length, ' and more'))
+    note.user((view) => view.replace(' and more', ''))
+
+    expect(await note.undo()).toBe(`${MILK_WITH_ID} and more\n${C}${END}`)
+  })
+
+  it('leaves an added ID on the line that the user had split off', async () => {
+    const note = new Note(`${MILK}\n${C}${END}`, panes)
+    note.sync(MILK, MILK_WITH_ID)
+    note.user(insertAt('- [ ] Mi'.length, '\n'))
+
+    expect(await note.undo()).toBe(`${MILK_WITH_ID}\n${C}${END}`)
+    expect(await note.redo()).toBe(`- [ ] Mi\nlk ^ci-milk01\n${C}${END}`)
+  })
+
+  it('leaves no pieces behind an item that sync added where it removed one', async () => {
+    const note = new Note(`- intro\n${A}\n${C}${END}`, panes)
+    note.user((view) => {
+      view.cursorAfter('A')
+      view.enter('- [ ] ')
+      view.type('new')
+    })
+    note.sync(`${A}\n`, '')
+    note.sync('- [ ] new', '- [ ] S ^ci-sync01\n- [ ] new ^ci-new001')
+
+    expect(await note.undo()).toBe(`- intro\n- [ ] S ^ci-sync01\n${C}${END}`)
+  })
+
+  it('leaves no pieces behind the item above when the line between them is undone', async () => {
+    const note = new Note(`${A}\n${C}\n- end${END}`, panes)
+    note.user((view) => {
+      view.cursorAfter('A')
+      view.enter('- ')
+      view.type('first')
+    })
+    note.user((view) => {
+      view.cursorAfter('C')
+      view.enter('- ')
+      view.type('second')
+    })
+    note.sync(`${C}\n`, '')
+
+    // Pieces of C stay on the line that the user had edited.
+    await note.undo()
+    expect(await note.undo()).toBe(`${A}\n- end${END}`)
+  })
+
+  it('leaves no pieces behind an item whose text the same undo changes', async () => {
+    const note = new Note(`${A}\n${C}\n- end${END}`, panes)
+    note.user((view) => {
+      view.cursorAfter('A')
+      view.type(' more')
+      view.enter('- ')
+      view.type('first')
+    })
+    note.user((view) => {
+      view.cursorAfter('C')
+      view.enter('- ')
+      view.type('second')
+    })
+    note.sync(`${C}\n`, '')
+
+    await note.undo()
+    expect(await note.undo()).toBe(`${A}\n- end${END}`)
+  })
+
+  it('keeps an added ID when a deleted item comes back behind it', async () => {
+    const note = new Note(`${MILK}\n${A}\n${C}\n- end${END}`, panes)
+    note.sync(MILK, MILK_WITH_ID)
+    note.user((view) => view.replace(`${A}\n`, ''))
+    note.sync(`${C}\n`, '')
+
+    expect(await note.undo()).toBe(`${MILK_WITH_ID}\n${A}\n- end${END}`)
+  })
+
+  it('separates an item from other text again after a repair has done so before', async () => {
+    const note = new Note(`- intro\n${A}\n${C}\n- end${END}`, panes)
+    note.user(insertAt('- intro'.length, ' x\n- [ ] y z'))
+    note.user((view) => view.replace(' x\n- [ ] y z', ''))
+    note.sync('- [ ] A', '- [x] A')
+    const synced = '- [x] A ^ci-aaaaaa'
+    note.user((view) => view.replace(`${synced}\n`, ''))
+    note.sync(`${C}\n`, '')
+
+    expect(await note.undo()).toBe(`- intro\n${synced}\n- end${END}`)
+    expect((await note.undo()).split('\n')).toContain(synced)
+  })
+
+  it('keeps text of the user that comes back together with a piece', async () => {
+    const note = new Note(`- intro\n${C}\n- end${END}`, panes)
+    note.user((view) => view.setState(1, 'x'))
+    note.sync('- [x] C ^ci-cccccc\n', '')
+    // Soon enough after the edit before to be undone together with it.
+    note.view.edit({ from: 2, to: '- intro'.length }, 'delete')
+
+    expect(await note.undo()).toContain('- intro')
+  })
+
   it('leaves no pieces of a removed line when another one was between them', async () => {
     const note = new Note(`${A}\n${C}\n- end${END}`, panes)
     note.user((view) => view.replace('C ^', 'Cake ^'))
@@ -338,103 +403,6 @@ describe.each([1, 2])('undo after a write by sync, with the note in %i pane(s)',
     note.sync('\n\n^ck-one', `\n${C}\n\n^ck-one`)
 
     expect(await note.undo()).toBe(`${A}\n${C}${END}`)
-  })
-})
-
-describe.each([1, 2])('text that sync has nothing to do with, in %i pane(s)', (panes) => {
-  const NOTE = `# Heading\n\n- intro\n${A}\n${C}${END}\nHello world\n\nNote: - [ ] B ^ci-bbbbbb\n`
-
-  async function undone(edit: (view: FakeView) => void): Promise<string> {
-    const note = new Note(NOTE, panes)
-    note.sync('[ ] A', '[x] A')
-    note.user(edit)
-    return (await note.undo()).replace('[x] A', '[ ] A')
-  }
-
-  it.each(['Hello world', '# Heading', '- intro', 'Note:', 'Note: '])(
-    'stays when Enter behind %j is undone',
-    async (text) => {
-      expect(
-        await undone((view) => {
-          view.cursorAfter(text)
-          view.enter('')
-        }),
-      ).toBe(NOTE)
-      expect(
-        await undone((view) => {
-          view.cursorAfter(text)
-          view.type('\n')
-        }),
-      ).toBe(NOTE)
-    },
-  )
-
-  it.each(['Hello world', 'world', '# Heading', '- intro', '\nHello world', 'Hello world\n', A])(
-    'comes back when deleting %j is undone',
-    async (text) => {
-      expect(await undone((view) => view.replace(text === A ? C : text, ''))).toBe(NOTE)
-    },
-  )
-
-  it('comes back also on a line next to one that sync removed', async () => {
-    const note = new Note(`${A}\n${C}\n\nHello`, panes)
-    note.sync(`\n${C}`, '')
-    const before = note.text
-    note.user(insertAt(A.length + 1, 'typed'))
-    const typed = note.text
-    note.user((view) => view.replace('typed', ''))
-
-    expect(await note.undo()).toBe(typed)
-    expect(await note.undo()).toBe(before)
-    expect(await note.redo()).toBe(typed)
-  })
-
-  it.each([
-    ['', 'typed'],
-    ['- ', 'typed'],
-  ])('comes back on the line %jtyped if it was edited before the write', async (marker, text) => {
-    const before = `${marker}${text}\n${C}\n${A}${END}`
-    const note = new Note(before, panes)
-    note.user((view) => view.replace(text, ''))
-    note.sync(`${C}\n`, '')
-
-    expect(await note.undo()).toBe(before.replace(`${C}\n`, ''))
-  })
-
-  it.each(['', '# Heading\n'])(
-    'comes back as a line of its own below %j when sync removed the line below it',
-    async (above) => {
-      const note = new Note(`${above}${A}\n  typed\n${C}\n- end${END}`, panes)
-      note.user((view) => view.replace('  typed\n', ''))
-      note.sync(`\n${C}`, '')
-
-      expect(await note.undo()).toBe(`${above}${A}\n  typed\n- end${END}`)
-    },
-  )
-
-  it('comes back, if on the other side of a blank line, above a line that sync removed', async () => {
-    const note = new Note(`# Heading\n\n- intro\n${C}\n${A}${END}`, panes)
-    note.user((view) => view.replace('- intro\n', ''))
-    note.sync(`${C}\n`, '')
-
-    expect(await note.undo()).toBe(`# Heading\n- intro\n\n${A}${END}`)
-  })
-
-  it('stays free of pieces of a line that sync removed', async () => {
-    const note = new Note(`- intro\n${C}\n${A}${END}`, panes)
-    note.user((view) => view.setState(1, 'x'))
-    note.sync(`${C.replace('[ ]', '[x]')}\n`, '')
-
-    expect(await note.undo()).toBe(`- intro\n${A}${END}`)
-  })
-
-  it('keeps the ID of an item when a pasted copy of it is undone', async () => {
-    const note = new Note(`${A}\n${MILK}${END}`, panes)
-    note.sync(MILK, MILK_WITH_ID)
-    const before = note.text
-    note.user(insertAt(before.indexOf('\n\n'), `\n${MILK_WITH_ID}`))
-
-    expect(await note.undo()).toBe(before)
   })
 })
 

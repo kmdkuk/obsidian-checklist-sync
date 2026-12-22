@@ -86,11 +86,16 @@ interface Versions {
   readonly others: ReadonlyMap<string, Listed>
   /** The content that sync knows of. */
   readonly known: ReadonlyMap<string, ItemContent>
+  /**
+   * Items in a part above a split that has no item of the checklist any more. They are mirrors, so
+   * sync kept them up to date, and the text from before the split is a change.
+   */
+  readonly mirrored: ReadonlySet<string>
 }
 
 /** What all copies must become. `result` only says which ID the new items got. */
 function mergedItems(
-  { start, mine, others, known }: Versions,
+  { start, mine, others, known, mirrored }: Versions,
   result: ReadonlyMap<string, Listed>,
 ): ReadonlyMap<string, ItemContent> {
   const merged = (id: string): ItemContent | undefined => {
@@ -99,28 +104,32 @@ function mergedItems(
       return own ?? other ?? result.get(id)
     }
     if (!own) {
-      return result.get(id)
+      // Removed in the copy, and nobody edited it since.
+      return undefined
     }
-    const changed = changedFields(own, old)
+    const changed = changedFields(own, (mirrored.has(id) ? known.get(id) : undefined) ?? old)
+    const withChanges = (mineNow: Listed, rest: ItemContent): ItemContent => ({
+      state: changed.has('state') ? mineNow.state : rest.state,
+      text: changed.has('text') ? mineNow.text : rest.text,
+      lines: changed.has('lines') ? mineNow.lines : rest.lines,
+    })
     if (!other) {
       // The edit wins over a removal, unless sync knows that content from elsewhere.
       const base = known.get(id)
       const isEdited = changed.size > 0 && (!base || changedFields(own, base).size > 0)
-      return isEdited ? (result.get(id) ?? own) : result.get(id)
+      return isEdited ? withChanges(own, base ?? own) : undefined
     }
-    return {
-      state: changed.has('state') ? own.state : other.state,
-      text: changed.has('text') ? own.text : other.text,
-      lines: changed.has('lines') ? own.lines : other.lines,
-    }
+    return withChanges(own, other)
   }
   const ids = new Set([...others.keys(), ...mine.keys(), ...result.keys()])
-  return new Map(
+  const items = new Map(
     Array.from(ids).flatMap((id): Array<[string, ItemContent]> => {
       const item = merged(id)
       return item ? [[id, item]] : []
     }),
   )
+  // Sync never removes the last item: then the others keep theirs.
+  return items.size === 0 ? others : items
 }
 
 /** Ways to make a copy one that sync cannot use. They return the same text if they cannot. */
@@ -283,6 +292,12 @@ describe('StateSync with random edits', () => {
       const hasOwned = (part: string): boolean => owned.some((id) => idsIn(part).has(id))
       const parts = text.split(/(?=^split )/m)
       const isHealed = parts.length > 1 && !parts.slice(0, -1).some(hasOwned)
+      const mirrored = idsIn(
+        parts
+          .slice(0, -1)
+          .filter((part) => !hasOwned(part))
+          .join(''),
+      )
       const left = vault.text(broken)
       expect(isHealed ? [] : parts.filter(hasOwned).filter((part) => !left.includes(part))).toEqual(
         [],
@@ -296,7 +311,9 @@ describe('StateSync with random edits', () => {
       await vault.syncNotes([broken])
 
       const result = contents(vault.text(other), vault.itemOwner())
-      const expected = isHealed ? result : mergedItems({ start, mine, others, known }, result)
+      const expected = isHealed
+        ? result
+        : mergedItems({ start, mine, others, known, mirrored }, result)
       expect(plain(result)).toEqual(plain(expected))
       expect(await vault.problems()).toEqual([])
     })

@@ -248,8 +248,9 @@ result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and
     too, so that it cannot end up on another item.
   - A line next to one that sync removed loses the pieces of the removed line that the undo put on
     it. A whole item that the undo put there gets a line of its own.
-  - Every other line stays exactly as the undo made it. So does a line that the repair cannot be sure
-    about. A repair never removes an item.
+    The same goes for a line that sync added in that place.
+  - Every other line stays exactly as the undo made it. So does a line that reads as the user had it
+    before, and one that the repair cannot be sure about. A repair never removes an item.
 - Known limit: if the user edited a line both before and after sync wrote it, an undo can mix the
   texts.
 - Known limit: undo does not revert the user's own older edit of a line that sync wrote later, even if
@@ -260,6 +261,9 @@ result: - [x] Passport ^ci-p3x7ka   - [x] Charger ^ci-x9a0de   (written to A and
   its old text.
 - Known limit: next to a line that sync removed, pieces of that line can stay if the user had edited
   the line next to it, or on a line of their own. They can also end up on a line that sync gave an ID.
+  An undo there can also join two lines without an ID, or put the end of a line on a line of its own.
+- Known limit: if sync added an item right below a line, text that an undo brings back at the end of
+  that line can end up on a line of its own below the item.
 - Known limit: an item that sync wrote, and that the user then removes, can come back from an undo or
   redo with only part of its text.
 - Known limit: after an undo in one pane, an undo in another pane of the same note may do nothing once.

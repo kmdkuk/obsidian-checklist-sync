@@ -18,14 +18,21 @@ interface LineHistory {
 
 /** Follows the edits and writes of one note, and finds what an undo broke. */
 export class UndoChecks {
-  /** The note has a mix that the ADR allows. The edits after that mean nothing for the checks. */
+  /** The note has a mix that the ADR allows. After that only lost items and IDs count. */
   hasKnownMix = false
-  /** Words and IDs on lines that sync wrote or removed, or next to one it removed. */
+  /** Words and IDs on lines that sync wrote or removed. */
   private readonly syncWords = new Set<string>()
+  /** Words and IDs on the lines next to one that sync removed. */
+  private readonly neighbourWords = new Set<string>()
+  private hasBlankNeighbour = false
+  /** Every text of the items that sync removed. */
+  private readonly removedLines = new Set<string>()
   /** The words that were on the line of an item, by ID. */
   private readonly wordsById = new Map<string, Set<string>>()
   /** Every text that a line had. */
   private readonly texts = new Set<string>()
+  /** The same with states and IDs. */
+  private readonly lines = new Set<string>()
   /** Items that the user neither made nor deleted, so that no undo can remove them. */
   private readonly items: Set<string>
   /** Items that sync gave an ID. */
@@ -42,6 +49,7 @@ export class UndoChecks {
   /** The user changed the note. */
   edited(before: string, after: string): void {
     this.remember(after)
+    this.inheritNeighbours(before, after)
     const lines = new Set(after.split('\n'))
     const ids = idsIn(after)
     for (const line of before.split('\n').filter((each) => !lines.has(each))) {
@@ -75,6 +83,34 @@ export class UndoChecks {
     if (newLines.length < oldLines.length) {
       this.removed(oldLines, newLines)
     }
+    // A line that sync adds where it removed another one.
+    this.inheritNeighbours(after, before)
+  }
+
+  /** The lines next to those that are only in `lines` are next to a removed line if those were. */
+  private inheritNeighbours(lines: string, others: string): void {
+    const all = lines.split('\n')
+    const kept = new Set(others.split('\n'))
+    for (const [i, line] of all.entries()) {
+      const around = [all[i - 1] ?? '', all[i + 1] ?? '']
+      // Blank lines look the same, so any of them can be the one next to the removed line.
+      const isNext = (each: string): boolean =>
+        this.isNeighbour(each) || (this.hasBlankNeighbour && each.trim() === '')
+      if (!kept.has(line) && [line, ...around].some(isNext)) {
+        this.addNeighbours([line, ...around])
+      }
+    }
+  }
+
+  private isNeighbour(line: string): boolean {
+    return wordsIn(line).some((word) => this.neighbourWords.has(word))
+  }
+
+  private addNeighbours(lines: readonly string[]): void {
+    for (const line of lines) {
+      this.hasBlankNeighbour ||= line.trim() === ''
+      wordsIn(line).forEach((word) => this.neighbourWords.add(word))
+    }
   }
 
   private removed(oldLines: readonly string[], newLines: readonly string[]): void {
@@ -86,8 +122,14 @@ export class UndoChecks {
         for (const word of this.wordsById.get(id) ?? []) {
           this.removedWords.add(word)
         }
-        const around = oldLines.slice(Math.max(0, i - 1), i + 2)
-        this.addSyncWords([...wordsIn(around.join('\n')), ...(this.wordsById.get(id) ?? [])])
+        this.addSyncWords([id, ...(this.wordsById.get(id) ?? [])])
+        this.addNeighbours([oldLines[i - 1] ?? '', oldLines[i + 1] ?? ''])
+        for (const known of this.lines) {
+          // Also from before it got its ID.
+          if (known.endsWith(`^${id}`) || known.startsWith(line.replace(/ \S+$/, ''))) {
+            this.removedLines.add(known)
+          }
+        }
       }
     }
   }
@@ -111,6 +153,8 @@ export class UndoChecks {
    * repair made of that.
    */
   problemsAfterUndo(before: string, plain: string, text: string): readonly string[] {
+    this.inheritNeighbours(before, plain)
+    this.inheritNeighbours(plain, before)
     for (const line of before.split('\n')) {
       const id = ITEM.exec(line)?.[1] ?? ''
       const history = this.histories.get(id)
@@ -119,10 +163,10 @@ export class UndoChecks {
         this.histories.set(id, { ...history, canMix: true })
       }
     }
-    const mixes = this.mixes(text)
-    return this.hasKnownMix
-      ? mixes
-      : [...mixes, ...this.problems(text), ...this.changedLines(before, plain, text)]
+    return [
+      ...this.problems(text),
+      ...(this.hasKnownMix ? [] : [...this.mixes(text), ...this.changedLines(before, plain, text)]),
+    ]
   }
 
   /** Lines that the repair changed although sync has nothing to do with them. */
@@ -135,17 +179,23 @@ export class UndoChecks {
     // The undo removed or changed a line that sync wrote, and left pieces of it on this one.
     const oldLines = before.split('\n')
     const isOursGone = oldLines.some((line) => isOurs(line) && !lines.includes(line))
-    const isWhole = (piece: string): boolean => piece !== '' && repaired.includes(piece)
+    const isWhole = (piece: string): boolean =>
+      piece !== '' && repaired.includes(piece) && this.lines.has(piece)
     const hasPieces = (line: string): boolean =>
-      // Two lines that the repair separated.
-      Array.from(line).some((_, i) => isWhole(line.slice(0, i)) && isWhole(line.slice(i))) ||
-      oldLines.some(
-        (old) =>
-          repaired.includes(old) &&
-          // Nothing of the user is behind an ID, so that is from a removed line.
-          ((this.removedWords.size > 0 && ITEM.test(old) && line.startsWith(old)) ||
-            (isOursGone && wordsIn(old).length > 0 && line.includes(old))),
-      )
+      !this.lines.has(line) &&
+      // A blank line next to a removed one.
+      ((this.hasBlankNeighbour && wordsIn(line).length === 0) ||
+        // Two lines that the repair separated.
+        Array.from(line).some((_, i) => isWhole(line.slice(0, i)) && isWhole(line.slice(i))) ||
+        oldLines.some(
+          (old) =>
+            repaired.includes(old) &&
+            // Nothing of the user is behind an ID, so that is from a removed line.
+            ((this.removedWords.size > 0 && ITEM.test(old) && line.startsWith(old)) ||
+              // The line next to a removed one loses the pieces of that one.
+              (this.isNeighbour(old) && line.includes(old)) ||
+              (isOursGone && wordsIn(old).length > 0 && line.includes(old))),
+        ))
     const far = textChanges(plain, text).filter(({ from, to }) => {
       const first = doc.lineAt(from).number - 1
       const around = lines.slice(Math.max(0, first - 1), doc.lineAt(to).number + 1)
@@ -173,18 +223,23 @@ export class UndoChecks {
 
   /** Lines with a text that no edit gave them, if no known limit of the ADR explains it. */
   private mixes(text: string): readonly string[] {
-    const mixes = text.split('\n').filter((line) => !this.texts.has(textOf(line)))
-    const unknown = mixes.filter((line) => !this.isKnownLimit(line))
+    const lines = text.split('\n')
+    const mixes = lines.flatMap((line, i) =>
+      this.texts.has(textOf(line)) ? [] : [{ line, above: lines[i - 1] ?? '' }],
+    )
+    const unknown = mixes.filter(
+      ({ line, above }) => !this.isKnownLimit(line) && !this.isEndOfLine(line, above),
+    )
     this.hasKnownMix ||= mixes.length > unknown.length
-    return unknown.map((line) => `mix in "${line}"`)
+    return unknown.map(({ line }) => `mix in "${line}"`)
   }
 
   private isKnownLimit(line: string): boolean {
-    if (this.removedWords.size > 0 && this.isKnownNextToRemoved(line)) {
-      return true
-    }
     const id = ITEM.exec(line)?.[1]
     const words = wordsIn(line)
+    if (this.isNeighbour(line) && this.isKnownNextToRemoved(line)) {
+      return true
+    }
     // Of a line that can mix, and that the undo then put on this one.
     const written = line.match(/s\d+/g) ?? []
     const isFromMix = Array.from(this.histories).some(
@@ -195,12 +250,22 @@ export class UndoChecks {
       return true
     }
     // What comes back behind an added ID can be the user's, so the repair keeps it there.
-    if (id !== undefined && this.addedIds.has(id) && this.removedWords.size > 0) {
+    if (id !== undefined && this.addedIds.has(id) && this.neighbourWords.has(id)) {
       return true
     }
     return id === undefined
       ? words.length === 0 || words.some((word) => this.syncWords.has(word))
       : this.histories.get(id)?.canMix === true || words.some((word) => this.removedWords.has(word))
+  }
+
+  /** The end of a line, below that line or below the item that sync has added behind it. */
+  private isEndOfLine(line: string, above: string): boolean {
+    const id = ITEM.exec(above)?.[1] ?? ''
+    const isAdded = this.histories.get(id)?.isWritten === true && this.isNeighbour(above)
+    if (this.isNeighbour(above) && this.texts.has(textOf(above) + line)) {
+      return true
+    }
+    return isAdded && line !== '' && Array.from(this.texts).some((text) => text.endsWith(line))
   }
 
   /** What the ADR allows where a line was that sync removed. */
@@ -214,12 +279,23 @@ export class UndoChecks {
       !line.includes('^') && Array.from(line).some((_, i) => i > 0 && hasText(0, i) && hasText(i))
     // An indent that went with the removed line.
     const isUnindented = Array.from(this.texts).some((text) => text.trimStart() === line)
-    return hasReplaced || isJoined || isUnindented
+    // A piece of the removed line on a line that the user had edited before.
+    const isPiece = (piece: string): boolean =>
+      Array.from(this.removedLines).some((removed) => removed.includes(piece))
+    const hasPiece =
+      !line.includes('^') &&
+      Array.from(line).some(
+        (_, i) =>
+          i > 0 &&
+          ((hasText(0, i) && isPiece(line.slice(i))) || (hasText(i) && isPiece(line.slice(0, i)))),
+      )
+    return hasReplaced || isJoined || isUnindented || hasPiece
   }
 
   private remember(note: string): void {
     for (const line of note.split('\n')) {
       this.texts.add(textOf(line))
+      this.lines.add(line)
       const id = ITEM.exec(line)?.[1] ?? ''
       this.wordsById.set(id, new Set([...(this.wordsById.get(id) ?? []), ...wordsIn(line)]))
     }

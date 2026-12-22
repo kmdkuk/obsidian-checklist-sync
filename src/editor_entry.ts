@@ -9,6 +9,7 @@ import {
   editedSyncedLines,
   returnedLines,
   withInheritedNeighbours,
+  withNeighboursOfGone,
   withRepairedLines,
   withTouchedLines,
   undoneLines,
@@ -113,7 +114,12 @@ function writtenEntry(
   if (lines.length === 0) {
     // What a repair puts back is not a new write.
     const repaired = withRepairedLines(entry.syncedLines, update)
-    const returned = returnedLines(entry.goneLines, repaired, update)
+    const returned = returnedLines(entry.goneLines, repaired, {
+      changes: update.changes,
+      startState: update.startState,
+      state: update.state,
+      isRepair: true,
+    })
     return { ...entry, touchedLines: touched, syncedLines: [...repaired, ...returned] }
   }
   const moved = withMovedLines(entry.syncedLines, update)
@@ -128,6 +134,7 @@ function editedEntry(entry: EditorEntry, update: EditorUpdate): EditorEntry {
   const { doc } = update.startState
   const touched = withTouchedLines(entry.touchedLines, update)
   const [kept, gone] = isUndo ? undoneLines(old, update) : editedSyncedLines(old, update)
+  const before = withNeighboursOfGone(old, gone, { doc, touched: entry.touchedLines })
   const lines = withInheritedNeighbours(kept, gone, { change: update, touched })
   return {
     ...entry,
@@ -140,7 +147,7 @@ function editedEntry(entry: EditorEntry, update: EditorUpdate): EditorEntry {
         return id === undefined ? [] : [[id, line] as const]
       }),
     ]),
-    beforeUndo: isUndo ? [...beforeUndo, ...linesBeforeUndo(old, update)] : beforeUndo,
+    beforeUndo: isUndo ? [...beforeUndo, ...linesBeforeUndo(before, update)] : beforeUndo,
   }
 }
 
