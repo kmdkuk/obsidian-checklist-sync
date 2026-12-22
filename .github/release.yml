@@ -2,7 +2,11 @@ changelog:
   exclude:
     labels:
       - tagpr
+  # A PR goes to the first category it matches.
   categories:
+    - title: Security
+      labels:
+        - security
     - title: Features
       labels:
         - enhancement
@@ -12,3 +16,9 @@ changelog:
     - title: Other Changes
       labels:
         - '*'
+      exclude:
+        labels:
+          - dependencies
+    - title: Dependencies
+      labels:
+        - dependencies
