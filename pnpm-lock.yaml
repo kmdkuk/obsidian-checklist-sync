@@ -203,8 +203,8 @@ importers:
         specifier: 6.7.6
         version: 6.7.6
       '@codemirror/view':
-        specifier: 6.44.3
-        version: 6.44.3
+        specifier: 6.44.4
+        version: 6.44.4
       '@types/mocha':
         specifier: ^10.0.10
         version: 10.0.10
@@ -228,7 +228,7 @@ importers:
         version: 0.28.2
       obsidian:
         specifier: ^1.16.0
-        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.3)
+        version: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.4)
       oxlint:
         specifier: ^1.98.0
         version: 1.99.0(oxlint-tsgolint@7.1.2000)
@@ -246,7 +246,7 @@ importers:
         version: 3.5.0
       wdio-obsidian-service:
         specifier: ^3.5.0
-        version: 3.5.0(obsidian@1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.3))(supports-color@8.1.1)(webdriverio@10.2.0(bare-buffer@3.7.4)(supports-color@8.1.1))
+        version: 3.5.0(obsidian@1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.4))(supports-color@8.1.1)(webdriverio@10.2.0(bare-buffer@3.7.4)(supports-color@8.1.1))
 
 packages:
 
@@ -344,8 +344,8 @@ packages:
   '@codemirror/streamparser@6.0.0':
     resolution: {integrity: sha512-JTFPF6xrfjt0mnfGPgzcLiMwYmvIyNaoizp8BYzv8FE8KrT6GBGDZ190rtt+O7Wke3gG/MFHyiY9YGNeimof4w==}
 
-  '@codemirror/view@6.44.3':
-    resolution: {integrity: sha512-mPhbIjcKO7ZM87ewSWnpQzatJgteDP9MQ8SFUtn0rluXiCPPot18Cu1PNlcrg+Ckt0+1uO2L0/2HqTC0eboi+g==}
+  '@codemirror/view@6.44.4':
+    resolution: {integrity: sha512-maYm2JmzsFS2M48pVUJrWpUFb3DSt8NrmQXOhkov0poun+2ZWfVMm+46DhBmafTW1vK52pxXD7CMBZfhNMr8lA==}
 
   '@electron/get@5.1.1':
     resolution: {integrity: sha512-OC6XSVNXlxkG03eeyr24PwAn+omERyFlZVrUPkmtpgcqmF2WKdR3/Z7kNQG7r//wUNYVw34VtECQfFq2/vwTjg==}
@@ -2775,14 +2775,14 @@ snapshots:
     dependencies:
       '@codemirror/language': 6.13.1
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.4
       '@lezer/common': 1.5.7
 
   '@codemirror/language@6.13.1':
     dependencies:
       '@codemirror/state': 6.7.6
       '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.4
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.14
@@ -2794,7 +2794,7 @@ snapshots:
 
   '@codemirror/streamparser@6.0.0': {}
 
-  '@codemirror/view@6.44.3':
+  '@codemirror/view@6.44.4':
     dependencies:
       '@codemirror/state': 6.7.6
       crelt: 1.0.7
@@ -4412,10 +4412,10 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  obsidian@1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.3):
+  obsidian@1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.4):
     dependencies:
       '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.44.4
       '@types/codemirror': 5.60.8
       moment: 2.31.0
 
@@ -4871,11 +4871,11 @@ snapshots:
       '@wdio/reporter': 10.2.0
       '@wdio/spec-reporter': 10.2.0
 
-  wdio-obsidian-service@3.5.0(obsidian@1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.3))(supports-color@8.1.1)(webdriverio@10.2.0(bare-buffer@3.7.4)(supports-color@8.1.1)):
+  wdio-obsidian-service@3.5.0(obsidian@1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.4))(supports-color@8.1.1)(webdriverio@10.2.0(bare-buffer@3.7.4)(supports-color@8.1.1)):
     dependencies:
       fs-extra: 11.4.1
       lodash: 4.18.1
-      obsidian: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.3)
+      obsidian: 1.16.0(@codemirror/state@6.7.6)(@codemirror/view@6.44.4)
       obsidian-launcher: 3.5.0(supports-color@8.1.1)
       semver: 7.8.6
       tar: 8.1.10
