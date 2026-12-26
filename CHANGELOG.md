@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.3](https://github.com/kmdkuk/obsidian-checklist-sync/compare/0.0.2...0.0.3) - 2026-12-26
+
+### Dependencies
+- chore(deps): update dependency oxlint to v1.99.0 by @renovate[bot] in https://github.com/kmdkuk/obsidian-checklist-sync/pull/25
+- chore(deps): update dependency @codemirror/view to v6.44.4 by @renovate[bot] in https://github.com/kmdkuk/obsidian-checklist-sync/pull/63
+- chore(deps): update dependency @biomejs/biome to v2.6.12 by @renovate[bot] in https://github.com/kmdkuk/obsidian-checklist-sync/pull/64
+
 ## [0.0.2](https://github.com/kmdkuk/obsidian-checklist-sync/compare/0.0.1...0.0.2) - 2026-12-23
 
 ### Security
